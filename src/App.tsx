@@ -20,6 +20,7 @@ import {
   Settings,
   Send,
   Bot,
+  Sparkles,
   Volume1,
   Volume2,
   VolumeX,
@@ -51,9 +52,12 @@ import {
 } from './firebase';
 import {
   type AdminCardItem,
+  BUYER_TAG_STYLES,
   DEFAULT_OWNER_CARD,
   DEFAULT_STORE_CONFIG,
+  isBuyerTagColor,
   isNotForSaleDescription,
+  isPremiumPricedUsername,
   normalizeTelegramUrl,
   OWNER_EMAIL,
   type StoreConfig,
@@ -65,12 +69,14 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { AdminCallingCard } from './components/AdminCallingCard';
 import { UsernameDetailModal } from './components/UsernameDetailModal';
 import { OwnerPanel } from './components/OwnerPanel';
+import { isSafeImageUrl } from './utils/imageCompress';
 
 type ScreenView =
   | 'welcome'
   | 'menu'
   | 'categories'
   | 'usernames'
+  | 'sold'
   | 'admins'
   | 'how-to-order'
   | 'owner';
@@ -238,16 +244,32 @@ function GalleryApp() {
       (snap) => {
         const list: UsernameItem[] = snap.docs.map((d) => {
           const data = d.data();
+          const rawDesc =
+            typeof data.description === 'string' ? data.description.trim() : '';
+          const rawKept =
+            typeof data.keptDate === 'string' ? data.keptDate.trim() : '';
+          const rawPhoto =
+            typeof data.referencePhotoUrl === 'string'
+              ? data.referencePhotoUrl.trim()
+              : '';
           return {
             id: d.id,
             username: String(data.username || ''),
             category: data.category as UsernameCategory,
             status: data.status || 'available to buy',
-            description: String(data.description || 'username bersih'),
-            keptDate: String(data.keptDate || '-'),
+            description: rawDesc || undefined,
+            keptDate: rawKept && rawKept !== '-' ? rawKept : undefined,
             price: Number(data.price || 0),
             askOwnerPrice: Boolean(data.askOwnerPrice),
             availableForTrade: Boolean(data.availableForTrade),
+            buyerUsername:
+              typeof data.buyerUsername === 'string' && data.buyerUsername.trim()
+                ? data.buyerUsername.trim()
+                : undefined,
+            buyerTagColor: isBuyerTagColor(data.buyerTagColor)
+              ? data.buyerTagColor
+              : undefined,
+            referencePhotoUrl: isSafeImageUrl(rawPhoto) ? rawPhoto : undefined,
             ownerUid: String(data.ownerUid || ''),
             createdAt: data.createdAt,
             updatedAt: data.updatedAt,
@@ -374,6 +396,30 @@ function GalleryApp() {
     return filtered;
   }, [usernames, selectedCategory, searchTerm]);
 
+  const totalSoldCount = useMemo(
+    () => usernames.filter((u) => u.status === 'sold').length,
+    [usernames]
+  );
+
+  const soldItems = useMemo(() => {
+    const queryLower = searchTerm.trim().toLowerCase();
+    return usernames.filter((u) => {
+      if (u.status !== 'sold') return false;
+      if (!queryLower) return true;
+      return (
+        u.username.toLowerCase().includes(queryLower) ||
+        (u.buyerUsername || '').toLowerCase().includes(queryLower)
+      );
+    });
+  }, [usernames, searchTerm]);
+
+  const soldTotalPages = Math.max(1, Math.ceil(soldItems.length / ITEMS_PER_PAGE));
+  const currentSoldPage = Math.min(page, soldTotalPages);
+  const paginatedSoldItems = soldItems.slice(
+    (currentSoldPage - 1) * ITEMS_PER_PAGE,
+    currentSoldPage * ITEMS_PER_PAGE
+  );
+
   const totalPages = Math.max(
     1,
     Math.ceil(activeCategoryItems.length / ITEMS_PER_PAGE)
@@ -394,10 +440,17 @@ function GalleryApp() {
     setView('usernames');
   };
 
+  const handleOpenSoldList = () => {
+    setPage(1);
+    setSearchTerm('');
+    setView('sold');
+  };
+
   const handleBack = () => {
     if (view === 'usernames') setView('categories');
     else if (
       view === 'categories' ||
+      view === 'sold' ||
       view === 'admins' ||
       view === 'how-to-order'
     )
@@ -736,6 +789,14 @@ function GalleryApp() {
 
               <button
                 type="button"
+                onClick={handleOpenSoldList}
+                className="glass-pill w-full min-h-[56px] rounded-full text-lg sm:text-xl font-semibold text-white transition-transform active:scale-[0.98] cursor-pointer"
+              >
+                username sold
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setView('admins')}
                 className="glass-pill w-full min-h-[56px] rounded-full text-lg sm:text-xl font-semibold text-white transition-transform active:scale-[0.98] cursor-pointer"
               >
@@ -891,41 +952,75 @@ function GalleryApp() {
               </div>
             ) : (
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4 w-full">
-                {paginatedItems.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setSelectedUsername(item)}
-                    className={`glass-pill min-h-[54px] px-3 py-2.5 rounded-full flex flex-col items-center justify-center transition-transform active:scale-[0.97] cursor-pointer ${
-                      item.status === 'sold' ? 'opacity-80' : ''
-                    }`}
-                  >
-                    <span
-                      className={`text-base sm:text-lg font-extrabold tracking-tight text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] truncate max-w-full ${
-                        item.status === 'sold' ? 'line-through' : ''
-                      }`}
+                {paginatedItems.map((item) => {
+                  const isPremium = isPremiumPricedUsername(item);
+                  const buyerTag =
+                    item.status === 'sold' && item.buyerUsername?.trim()
+                      ? {
+                          name: item.buyerUsername.trim(),
+                          style:
+                            BUYER_TAG_STYLES[
+                              isBuyerTagColor(item.buyerTagColor)
+                                ? item.buyerTagColor
+                                : 'pink'
+                            ],
+                        }
+                      : null;
+
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSelectedUsername(item)}
+                      className={`glass-pill min-h-[54px] px-3 py-2.5 rounded-full flex flex-col items-center justify-center transition-transform active:scale-[0.97] cursor-pointer ${
+                        isPremium ? 'glass-pill-shining' : ''
+                      } ${item.status === 'sold' ? 'opacity-85' : ''}`}
                     >
-                      {item.username}
-                    </span>
-                    {item.status !== 'available to buy' ? (
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.7)]">
-                        {item.status}
+                      <span
+                        className={`relative z-10 inline-flex items-center justify-center gap-1 text-base sm:text-lg font-extrabold tracking-tight text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] max-w-full ${
+                          item.status === 'sold' ? 'line-through' : ''
+                        }`}
+                      >
+                        {isPremium && (
+                          <Sparkles className="w-3.5 h-3.5 text-[#fff6c2] shrink-0" />
+                        )}
+                        <span className="truncate">{item.username}</span>
                       </span>
-                    ) : item.availableForTrade && selectedCategory === 'trade' ? (
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#f5ffde] drop-shadow-[0_1px_3px_rgba(0,0,0,0.7)]">
-                        available trade
-                      </span>
-                    ) : isNotForSaleDescription(item.description) ? (
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.7)]">
-                        {item.availableForTrade ? 'not for sale · trade' : 'not for sale'}
-                      </span>
-                    ) : item.availableForTrade ? (
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#f5ffde] drop-shadow-[0_1px_3px_rgba(0,0,0,0.7)]">
-                        open trade
-                      </span>
-                    ) : null}
-                  </button>
-                ))}
+
+                      {buyerTag ? (
+                        <span
+                          className={`relative z-10 mt-1 inline-flex items-center max-w-full px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border truncate ${buyerTag.style.badgeClass}`}
+                        >
+                          {buyerTag.name}
+                        </span>
+                      ) : item.status !== 'available to buy' ? (
+                        <span
+                          className={`relative z-10 text-[10px] font-bold uppercase tracking-wider drop-shadow-[0_1px_3px_rgba(0,0,0,0.7)] ${
+                            isPremium ? 'text-twinkle-slow' : 'text-white'
+                          }`}
+                        >
+                          {item.status}
+                        </span>
+                      ) : isPremium && item.description ? (
+                        <span className="relative z-10 text-[10px] font-bold tracking-wide text-twinkle-slow truncate max-w-full px-1">
+                          {item.description}
+                        </span>
+                      ) : item.availableForTrade && selectedCategory === 'trade' ? (
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#f5ffde] drop-shadow-[0_1px_3px_rgba(0,0,0,0.7)]">
+                          available trade
+                        </span>
+                      ) : isNotForSaleDescription(item.description) ? (
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.7)]">
+                          {item.availableForTrade ? 'not for sale · trade' : 'not for sale'}
+                        </span>
+                      ) : item.availableForTrade ? (
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#f5ffde] drop-shadow-[0_1px_3px_rgba(0,0,0,0.7)]">
+                          open trade
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -955,6 +1050,112 @@ function GalleryApp() {
                 </div>
                 <p className="text-center text-xs font-medium text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)] font-mono-num">
                   Halaman {currentPage} dari {totalPages}
+                </p>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* VIEW 4B: USERNAME SOLD */}
+        {view === 'sold' && (
+          <section className="flex flex-col items-center py-4 sm:py-8 space-y-6 max-w-4xl mx-auto w-full">
+            <div className="glass-pill px-8 py-3 rounded-full text-center">
+              <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.75)]">
+                username sold
+              </h2>
+              <p className="text-xs font-bold text-[#f3ffd8] tracking-wide drop-shadow-[0_1px_4px_rgba(0,0,0,0.7)] tabular-nums">
+                {totalSoldCount} username terjual
+              </p>
+            </div>
+
+            {/* Search Filter */}
+            <div className="relative w-full max-w-sm">
+              <Search className="w-4 h-4 text-white/95 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Cari @username atau pembeli..."
+                className="w-full rounded-full bg-black/30 backdrop-blur-md border border-white/35 pl-10 pr-4 py-2.5 text-sm text-white placeholder-white/85 focus:outline-none focus:border-white"
+              />
+            </div>
+
+            {loadingUsernames ? (
+              <div className="glass-panel rounded-3xl px-8 py-10 text-center text-white text-sm">
+                Memuat daftar username sold...
+              </div>
+            ) : paginatedSoldItems.length === 0 ? (
+              <div className="glass-panel rounded-3xl p-8 max-w-md w-full text-center space-y-4">
+                <p className="text-sm sm:text-base font-medium text-white">
+                  {searchTerm.trim()
+                    ? 'Tidak ada username sold yang cocok dengan pencarian.'
+                    : 'Belum ada username yang berstatus sold out.'}
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4 w-full">
+                {paginatedSoldItems.map((item) => {
+                  const buyerName = item.buyerUsername?.trim();
+                  const buyerColor = isBuyerTagColor(item.buyerTagColor)
+                    ? item.buyerTagColor
+                    : 'pink';
+                  const badgeStyle = BUYER_TAG_STYLES[buyerColor];
+
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSelectedUsername(item)}
+                      className="glass-pill min-h-[58px] px-3 py-2.5 rounded-full flex flex-col items-center justify-center gap-1 transition-transform active:scale-[0.97] cursor-pointer"
+                    >
+                      <span className="text-base sm:text-lg font-extrabold tracking-tight text-white/95 line-through drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] truncate max-w-full">
+                        {item.username}
+                      </span>
+                      {buyerName ? (
+                        <span
+                          className={`inline-flex items-center max-w-full px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border truncate ${badgeStyle.badgeClass}`}
+                        >
+                          {buyerName}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-rose-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.7)]">
+                          sold out
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {soldItems.length > 0 && (
+              <div className="w-full max-w-md pt-2 space-y-2">
+                <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                  <button
+                    type="button"
+                    disabled={currentSoldPage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="glass-pill min-h-[46px] px-4 rounded-full text-sm font-bold text-white flex items-center justify-center gap-1 disabled:opacity-40 transition-transform active:scale-95 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    <span>sebelumnya</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={currentSoldPage >= soldTotalPages}
+                    onClick={() => setPage((p) => Math.min(soldTotalPages, p + 1))}
+                    className="glass-pill min-h-[46px] px-4 rounded-full text-sm font-bold text-white flex items-center justify-center gap-1 disabled:opacity-40 transition-transform active:scale-95 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <span>selanjutnya</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+                <p className="text-center text-xs font-medium text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)] font-mono-num">
+                  Halaman {currentSoldPage} dari {soldTotalPages}
                 </p>
               </div>
             )}

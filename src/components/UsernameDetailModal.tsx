@@ -1,13 +1,17 @@
-import React, { useEffect } from 'react';
-import { Plus, X, Send, Bot } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Plus, X, Send, Bot, Sparkles, ZoomIn } from 'lucide-react';
 import {
+  BUYER_TAG_STYLES,
   formatRupiah,
   formatUsernamePrice,
+  isBuyerTagColor,
   isNotForSaleDescription,
+  isPremiumPricedUsername,
   type StoreConfig,
   type UsernameItem,
   normalizeTelegramUrl,
 } from '../types';
+import { isSafeImageUrl } from '../utils/imageCompress';
 
 interface UsernameDetailModalProps {
   item: UsernameItem | null;
@@ -20,14 +24,28 @@ export function UsernameDetailModal({
   storeConfig,
   onClose,
 }: UsernameDetailModalProps) {
+  const [zoomPhotoOpen, setZoomPhotoOpen] = useState(false);
+  const [photoLoadError, setPhotoLoadError] = useState(false);
+
+  useEffect(() => {
+    setZoomPhotoOpen(false);
+    setPhotoLoadError(false);
+  }, [item?.id, item?.referencePhotoUrl]);
+
   useEffect(() => {
     if (!item) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (zoomPhotoOpen) {
+          setZoomPhotoOpen(false);
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [item, onClose]);
+  }, [item, zoomPhotoOpen, onClose]);
 
   if (!item) return null;
 
@@ -35,18 +53,36 @@ export function UsernameDetailModal({
   const botBase = normalizeTelegramUrl(storeConfig.telegramBotUrl);
 
   const isSold = item.status === 'sold';
+  const isBooked = item.status === 'booked';
+  const isPremiumShining = isPremiumPricedUsername(item);
   const isTradeOpen = Boolean(item.availableForTrade) && !isSold;
+  const descriptionText = item.description?.trim() || '';
+  const keptDateText =
+    item.keptDate?.trim() && item.keptDate.trim() !== '-'
+      ? item.keptDate.trim()
+      : '';
+  const hasValidPhoto =
+    !photoLoadError && isSafeImageUrl(item.referencePhotoUrl);
+
   const isNotForSaleOnly =
-    !isSold && isNotForSaleDescription(item.description) && !isTradeOpen;
-  const isNotForSale = !isSold && isNotForSaleDescription(item.description);
+    !isSold && isNotForSaleDescription(descriptionText) && !isTradeOpen;
+  const isNotForSale = !isSold && isNotForSaleDescription(descriptionText);
   const isAskOwner = Boolean(item.askOwnerPrice);
+
+  const buyerUsername = item.buyerUsername?.trim() || '';
+  const buyerColorKey = isBuyerTagColor(item.buyerTagColor)
+    ? item.buyerTagColor
+    : 'pink';
+  const buyerTagStyle = BUYER_TAG_STYLES[buyerColorKey];
 
   const orderMessage = encodeURIComponent(
     isNotForSale && isTradeOpen
       ? `Halo kak, saya mau tawarkan trade untuk username ${item.username} (kategori: ${item.category})`
-      : isAskOwner
-        ? `Halo kak, saya mau tanya harga (ask owner) untuk username ${item.username} (kategori: ${item.category})${isTradeOpen ? ' [open trade]' : ''}`
-        : `Halo kak, saya mau beli username ${item.username} (kategori: ${item.category}, harga: ${formatRupiah(item.price)})${isTradeOpen ? ' [atau trade]' : ''}`
+      : isBooked
+        ? `Halo kak, saya mau tanya status username ${item.username} yang sedang booked (kategori: ${item.category})${isTradeOpen ? ' [atau trade]' : ''}`
+        : isAskOwner
+          ? `Halo kak, saya mau tanya harga (ask owner) untuk username ${item.username} (kategori: ${item.category})${isTradeOpen ? ' [open trade]' : ''}`
+          : `Halo kak, saya mau beli username ${item.username} (kategori: ${item.category}, harga: ${formatRupiah(item.price)})${isTradeOpen ? ' [atau trade]' : ''}`
   );
 
   const accountHref = `${accountBase}${accountBase.includes('?') ? '&' : '?'}text=${orderMessage}`;
@@ -57,14 +93,14 @@ export function UsernameDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm animate-fadeIn overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="username-detail-title"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-md pt-4 pb-2"
+        className="relative w-full max-w-md pt-4 pb-2 my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close Button */}
@@ -111,7 +147,7 @@ export function UsernameDetailModal({
 
         {/* Olive Green Details Card */}
         <div className="ml-8 bg-[#6f923e] rounded-2xl p-5 sm:p-6 shadow-[0_18px_40px_rgba(0,0,0,0.45)] border border-white/25 text-white space-y-2.5">
-          <div className="space-y-1.5 text-[15px] sm:text-base font-bold leading-relaxed drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]">
+          <div className="space-y-2 text-[15px] sm:text-base font-bold leading-relaxed drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]">
             <p>
               <span className="font-semibold text-[#f5ffde]">status: </span>
               <span
@@ -126,50 +162,121 @@ export function UsernameDetailModal({
                 {item.status}
               </span>
             </p>
-            <p>
-              <span className="font-semibold text-[#f5ffde]">keterangan: </span>
-              <span className={isNotForSale ? 'text-amber-100' : undefined}>
-                {item.description}
-              </span>
-            </p>
+
+            {descriptionText && (
+              <p>
+                <span className="font-semibold text-[#f5ffde]">
+                  keterangan:{' '}
+                </span>
+                {isPremiumShining ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-black/25 border border-[#fff3a8]/45 text-twinkle-slow">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>{descriptionText}</span>
+                  </span>
+                ) : (
+                  <span
+                    className={isNotForSale ? 'text-amber-100' : undefined}
+                  >
+                    {descriptionText}
+                  </span>
+                )}
+              </p>
+            )}
+
+            {isSold && buyerUsername && (
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <span className="font-semibold text-[#f5ffde]">pembeli:</span>
+                <span
+                  className={`inline-flex items-center px-3 py-0.5 rounded-full text-xs sm:text-sm font-extrabold border ${buyerTagStyle.badgeClass}`}
+                >
+                  {buyerUsername}
+                </span>
+              </div>
+            )}
+
             {isTradeOpen && (
               <p>
                 <span className="font-semibold text-[#f5ffde]">trade: </span>
                 <span className="text-[#f7ffe6]">available untuk trade</span>
               </p>
             )}
-            <div>
-              <p className="font-semibold text-[#f5ffde]">
-                username dikeep pada tanggal
-              </p>
-              <p className="font-mono-num text-base font-bold tracking-wide text-white">
-                {item.keptDate}
-              </p>
-            </div>
-            <div className="pt-1">
-              <p className="uppercase tracking-wide text-sm font-extrabold text-white">
-                HARGA:
-              </p>
-              <p
-                className={`text-xl sm:text-2xl font-extrabold text-white ${
-                  isAskOwner ? 'italic tracking-wide text-[#f7ffe6]' : 'font-mono-num'
-                }`}
-              >
-                {formatUsernamePrice(item)}
-              </p>
-              {isAskOwner && !isSold && !isNotForSaleOnly && (
-                <p className="text-xs font-medium text-white mt-0.5">
-                  Hubungi owner lewat bot atau personal chat untuk menanyakan harga.
+
+            {keptDateText && (
+              <div>
+                <p className="font-semibold text-[#f5ffde]">
+                  username dikeep pada tanggal
                 </p>
-              )}
-            </div>
+                <p className="font-mono-num text-base font-bold tracking-wide text-white">
+                  {keptDateText}
+                </p>
+              </div>
+            )}
+
+            {!isSold && (
+              <div className="pt-1">
+                <p className="uppercase tracking-wide text-sm font-extrabold text-white">
+                  HARGA:
+                </p>
+                {isBooked ? (
+                  <div className="mt-0.5">
+                    <p className="text-lg sm:text-xl font-extrabold italic tracking-wide text-[#fff7d1]">
+                      Harga tidak ditampilkan
+                    </p>
+                    <p className="text-xs font-medium text-white/90 mt-0.5">
+                      Nominal harga disembunyikan karena username sedang dibooked.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <p
+                      className={`text-xl sm:text-2xl font-extrabold text-white ${
+                        isAskOwner
+                          ? 'italic tracking-wide text-[#f7ffe6]'
+                          : 'font-mono-num'
+                      }`}
+                    >
+                      {formatUsernamePrice(item)}
+                    </p>
+                    {isAskOwner && !isNotForSaleOnly && (
+                      <p className="text-xs font-medium text-white mt-0.5">
+                        Hubungi owner lewat bot atau personal chat untuk
+                        menanyakan harga.
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {hasValidPhoto && (
+              <div className="pt-1.5">
+                <button
+                  type="button"
+                  onClick={() => setZoomPhotoOpen(true)}
+                  aria-label={`Perbesar foto ${item.username}`}
+                  className="group relative block w-full overflow-hidden rounded-xl border border-white/35 bg-black/25 shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  <img
+                    src={item.referencePhotoUrl}
+                    alt={`Foto referensi ${item.username}`}
+                    referrerPolicy="no-referrer"
+                    onError={() => setPhotoLoadError(true)}
+                    className="w-full max-h-52 object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                  />
+                  <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/65 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm border border-white/25">
+                    <ZoomIn className="w-3 h-3" />
+                    <span>Perbesar</span>
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
         {/* White Pill Buy Now / Ask Owner / Not For Sale Area */}
         <div className="ml-8 mt-3.5 space-y-2.5">
           {isSold ? (
-            <div className="w-full min-h-[48px] rounded-full bg-white/80 text-slate-700 font-bold text-base flex items-center justify-center px-6 py-3 shadow-lg">
+            <div className="w-full min-h-[48px] rounded-full bg-white/85 text-slate-800 font-bold text-base flex items-center justify-center px-6 py-3 shadow-lg">
               Username Sudah Terjual
             </div>
           ) : isNotForSaleOnly ? (
@@ -220,6 +327,39 @@ export function UsernameDetailModal({
           )}
         </div>
       </div>
+
+      {/* Lightbox Fullscreen Preview for Based-On Photo */}
+      {zoomPhotoOpen && hasValidPhoto && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+          onClick={() => setZoomPhotoOpen(false)}
+        >
+          <div
+            className="relative max-w-2xl w-full flex flex-col items-center gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              data-cute-sound="back"
+              onClick={() => setZoomPhotoOpen(false)}
+              aria-label="Tutup pratinjau foto"
+              className="self-end min-w-[44px] min-h-[44px] rounded-full bg-white/20 hover:bg-white/35 text-white flex items-center justify-center border border-white/40 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={item.referencePhotoUrl}
+              alt={`Foto ${item.username}`}
+              referrerPolicy="no-referrer"
+              className="max-h-[78vh] w-auto max-w-full rounded-2xl border border-white/30 shadow-2xl object-contain"
+            />
+            <p className="text-xs sm:text-sm font-semibold text-white/95 text-center">
+              {item.username}
+              {descriptionText ? ` · ${descriptionText}` : ''}
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

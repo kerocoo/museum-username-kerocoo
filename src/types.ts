@@ -22,6 +22,84 @@ export const USERNAME_STATUSES = [
 
 export type UsernameStatus = (typeof USERNAME_STATUSES)[number];
 
+export const BUYER_TAG_COLORS = [
+  'pink',
+  'merah',
+  'biru',
+  'abu abu',
+  'hitam',
+  'hijau',
+  'kuning',
+  'ungu',
+  'putih',
+  'coklat',
+  'gold',
+] as const;
+
+export type BuyerTagColor = (typeof BUYER_TAG_COLORS)[number];
+
+export const BUYER_TAG_STYLES: Record<
+  BuyerTagColor,
+  { label: string; swatchClass: string; badgeClass: string }
+> = {
+  pink: {
+    label: 'Pink',
+    swatchClass: 'bg-pink-400 border-pink-100',
+    badgeClass: 'bg-pink-300 text-pink-950 border-pink-100 shadow-sm',
+  },
+  merah: {
+    label: 'Merah',
+    swatchClass: 'bg-red-600 border-red-200',
+    badgeClass: 'bg-red-600 text-white border-red-200/80 shadow-sm',
+  },
+  biru: {
+    label: 'Biru',
+    swatchClass: 'bg-blue-600 border-blue-200',
+    badgeClass: 'bg-blue-600 text-white border-blue-200/80 shadow-sm',
+  },
+  'abu abu': {
+    label: 'Abu Abu',
+    swatchClass: 'bg-slate-500 border-slate-200',
+    badgeClass: 'bg-slate-600 text-white border-slate-300/80 shadow-sm',
+  },
+  hitam: {
+    label: 'Hitam',
+    swatchClass: 'bg-neutral-950 border-white/50',
+    badgeClass: 'bg-neutral-950 text-white border-white/45 shadow-sm',
+  },
+  hijau: {
+    label: 'Hijau',
+    swatchClass: 'bg-emerald-600 border-emerald-200',
+    badgeClass: 'bg-emerald-600 text-white border-emerald-200/80 shadow-sm',
+  },
+  kuning: {
+    label: 'Kuning',
+    swatchClass: 'bg-yellow-300 border-yellow-100',
+    badgeClass: 'bg-yellow-300 text-yellow-950 border-yellow-100 shadow-sm',
+  },
+  ungu: {
+    label: 'Ungu',
+    swatchClass: 'bg-purple-600 border-purple-200',
+    badgeClass: 'bg-purple-600 text-white border-purple-200/80 shadow-sm',
+  },
+  putih: {
+    label: 'Putih',
+    swatchClass: 'bg-white border-slate-300',
+    badgeClass: 'bg-white text-slate-900 border-slate-200 shadow-sm',
+  },
+  coklat: {
+    label: 'Coklat',
+    swatchClass: 'bg-amber-900 border-amber-300',
+    badgeClass: 'bg-amber-900 text-amber-50 border-amber-300/60 shadow-sm',
+  },
+  gold: {
+    label: 'Gold',
+    swatchClass: 'bg-gradient-to-br from-amber-200 via-yellow-400 to-amber-500 border-amber-100',
+    badgeClass:
+      'bg-gradient-to-r from-amber-200 via-yellow-300 to-amber-400 text-amber-950 border-amber-100 shadow-[0_2px_10px_rgba(251,191,36,0.4)]',
+  },
+};
+
 export const DESCRIPTION_PRESETS = [
   'username bersih',
   'available nego',
@@ -32,8 +110,10 @@ export const DESCRIPTION_PRESETS = [
 
 export const USERNAME_REGEX = /^@[a-zA-Z0-9_]{1,63}$/;
 export const MAX_USERNAME_LEN = 64;
+export const MAX_BUYER_USERNAME_LEN = 64;
 export const MAX_DESCRIPTION_LEN = 300;
 export const MAX_KEPT_DATE_LEN = 32;
+export const MAX_REFERENCE_PHOTO_LEN = 250_000;
 export const MAX_PRICE = 1_000_000_000;
 export const OWNER_EMAIL = 'meicyagsaputri@gmail.com';
 
@@ -42,11 +122,14 @@ export interface UsernameItem {
   username: string;
   category: UsernameCategory;
   status: UsernameStatus;
-  description: string;
-  keptDate: string;
+  description?: string;
+  keptDate?: string;
   price: number;
   askOwnerPrice?: boolean;
   availableForTrade?: boolean;
+  buyerUsername?: string;
+  buyerTagColor?: BuyerTagColor;
+  referencePhotoUrl?: string;
   ownerUid: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -116,6 +199,19 @@ export function formatRupiah(amount: number): string {
 export function formatUsernamePrice(item: Pick<UsernameItem, 'price' | 'askOwnerPrice'>): string {
   if (item.askOwnerPrice) return 'Ask Owner';
   return formatRupiah(item.price);
+}
+
+export function isPremiumPricedUsername(
+  item: Pick<UsernameItem, 'price' | 'askOwnerPrice' | 'status'>
+): boolean {
+  return item.status !== 'sold' && !item.askOwnerPrice && item.price > 100000;
+}
+
+export function isBuyerTagColor(value: unknown): value is BuyerTagColor {
+  return (
+    typeof value === 'string' &&
+    (BUYER_TAG_COLORS as readonly string[]).includes(value)
+  );
 }
 
 export function isNotForSaleDescription(description?: string): boolean {

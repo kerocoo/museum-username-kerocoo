@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   deleteDoc,
+  deleteField,
   doc,
   serverTimestamp,
   setDoc,
@@ -10,6 +11,8 @@ import {
 import { type User } from 'firebase/auth';
 import {
   Check,
+  ImagePlus,
+  Layers,
   LogIn,
   LogOut,
   Pencil,
@@ -18,6 +21,7 @@ import {
   Sparkles,
   Trash2,
   UserPlus,
+  X,
 } from 'lucide-react';
 import {
   db,
@@ -28,12 +32,19 @@ import {
 } from '../firebase';
 import {
   type AdminCardItem,
+  BUYER_TAG_COLORS,
+  BUYER_TAG_STYLES,
+  type BuyerTagColor,
   DEFAULT_OWNER_CARD,
   DESCRIPTION_PRESETS,
+  formatRupiah,
   formatUsernamePrice,
+  isBuyerTagColor,
+  MAX_BUYER_USERNAME_LEN,
   MAX_DESCRIPTION_LEN,
   MAX_KEPT_DATE_LEN,
   MAX_PRICE,
+  MAX_REFERENCE_PHOTO_LEN,
   MAX_USERNAME_LEN,
   OWNER_EMAIL,
   type StoreConfig,
@@ -44,6 +55,7 @@ import {
   type UsernameItem,
   type UsernameStatus,
 } from '../types';
+import { compressImageToDataUrl, isSafeImageUrl } from '../utils/imageCompress';
 
 interface OwnerPanelProps {
   user: User | null;
@@ -64,6 +76,103 @@ function getTodayFormatted(): string {
   return `${dd} - ${mm} - ${yyyy}`;
 }
 
+interface ParsedBatchEntry {
+  username: string;
+  priceOverride?: number;
+  askOwnerOverride?: boolean;
+}
+
+function parsePriceToken(raw: string): { price?: number; askOwner?: boolean } | null {
+  const cleaned = raw.trim().toLowerCase();
+  if (!cleaned) return null;
+  if (cleaned === 'ask' || cleaned === 'ask owner' || cleaned === 'askowner') {
+    return { askOwner: true, price: 0 };
+  }
+
+  const normalized = cleaned.replace(/^rp\.?\s*/i, '').replace(/\s+/g, '');
+  const suffixMatch = normalized.match(/^(\d+(?:[.,]\d+)?)(k|rb|ribu|jt|juta)?$/i);
+  if (suffixMatch) {
+    const numRaw = suffixMatch[1];
+    const suffix = (suffixMatch[2] || '').toLowerCase();
+    let base: number;
+    if (suffix) {
+      base = Number(numRaw.replace(',', '.'));
+    } else {
+      base = Number(numRaw.replace(/[.,]/g, ''));
+    }
+    if (!Number.isFinite(base) || base < 0) return null;
+    const multiplier =
+      suffix === 'k' || suffix === 'rb' || suffix === 'ribu'
+        ? 1000
+        : suffix === 'jt' || suffix === 'juta'
+          ? 1_000_000
+          : 1;
+    const finalVal = Math.round(base * multiplier);
+    if (finalVal > MAX_PRICE) return null;
+    return { price: finalVal, askOwner: false };
+  }
+
+  return null;
+}
+
+function parseBatchUsernameInput(text: string): {
+  entries: ParsedBatchEntry[];
+  invalidTokens: string[];
+} {
+  const entries: ParsedBatchEntry[] = [];
+  const invalidTokens: string[] = [];
+  const seen = new Set<string>();
+
+  const lines = text.split(/\r?\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    // Check if the line looks like: "@username <price>" or "@username - <price>" or "@username | <price>"
+    const sepMatch = line.match(/^(@?[a-zA-Z0-9_]+)\s*(?:[-|:]|\s+)\s*(.+)$/);
+    if (sepMatch) {
+      const maybeHandle = sepMatch[1].startsWith('@')
+        ? sepMatch[1]
+        : `@${sepMatch[1]}`;
+      const maybeRest = sepMatch[2].trim();
+      const parsedPrice = parsePriceToken(maybeRest);
+      if (parsedPrice) {
+        if (USERNAME_REGEX.test(maybeHandle) && maybeHandle.length <= MAX_USERNAME_LEN) {
+          const lower = maybeHandle.toLowerCase();
+          if (!seen.has(lower)) {
+            seen.add(lower);
+            entries.push({
+              username: maybeHandle,
+              priceOverride: parsedPrice.price,
+              askOwnerOverride: parsedPrice.askOwner,
+            });
+          }
+        } else {
+          invalidTokens.push(sepMatch[1]);
+        }
+        continue;
+      }
+    }
+
+    // Otherwise split by commas or whitespace for multiple handles on one line
+    const tokens = line.split(/[\s,;]+/).filter(Boolean);
+    for (const token of tokens) {
+      const normalized = token.startsWith('@') ? token : `@${token}`;
+      if (USERNAME_REGEX.test(normalized) && normalized.length <= MAX_USERNAME_LEN) {
+        const lower = normalized.toLowerCase();
+        if (!seen.has(lower)) {
+          seen.add(lower);
+          entries.push({ username: normalized });
+        }
+      } else {
+        invalidTokens.push(token);
+      }
+    }
+  }
+
+  return { entries, invalidTokens };
+}
+
 export function OwnerPanel({
   user,
   isAdmin,
@@ -81,15 +190,23 @@ export function OwnerPanel({
 
   // Username form state
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [inputMode, setInputMode] = useState<'single' | 'batch'>('single');
   const [usernameInput, setUsernameInput] = useState('');
+  const [batchUsernamesInput, setBatchUsernamesInput] = useState('');
   const [categoryInput, setCategoryInput] = useState<UsernameCategory>('uncommon');
   const [statusInput, setStatusInput] = useState<UsernameStatus>('available to buy');
-  const [descriptionInput, setDescriptionInput] = useState('username bersih');
-  const [keptDateInput, setKeptDateInput] = useState(getTodayFormatted());
-  const [priceInput, setPriceInput] = useState('150000');
+  const [descriptionInput, setDescriptionInput] = useState('');
+  const [keptDateInput, setKeptDateInput] = useState('');
+  const [priceInput, setPriceInput] = useState('');
   const [askOwnerPriceInput, setAskOwnerPriceInput] = useState(false);
   const [availableForTradeInput, setAvailableForTradeInput] = useState(false);
-  const [filterCategory, setFilterCategory] = useState<'all' | 'trade' | UsernameCategory>('all');
+  const [buyerUsernameInput, setBuyerUsernameInput] = useState('');
+  const [buyerTagColorInput, setBuyerTagColorInput] = useState<BuyerTagColor>('pink');
+  const [referencePhotoUrlInput, setReferencePhotoUrlInput] = useState('');
+  const [photoProcessing, setPhotoProcessing] = useState(false);
+  const [filterCategory, setFilterCategory] = useState<
+    'all' | 'trade' | 'sold' | UsernameCategory
+  >('all');
 
   // Store config form state
   const [tgAccount, setTgAccount] = useState(storeConfig.telegramAccountUrl);
@@ -129,12 +246,16 @@ export function OwnerPanel({
   const resetUsernameForm = () => {
     setEditingId(null);
     setUsernameInput('');
+    setBatchUsernamesInput('');
     setStatusInput('available to buy');
-    setDescriptionInput('username bersih');
-    setKeptDateInput(getTodayFormatted());
-    setPriceInput('150000');
+    setDescriptionInput('');
+    setKeptDateInput('');
+    setPriceInput(categoryInput === 'sermabu' ? '5000' : '');
     setAskOwnerPriceInput(false);
     setAvailableForTradeInput(false);
+    setBuyerUsernameInput('');
+    setBuyerTagColorInput('pink');
+    setReferencePhotoUrlInput('');
   };
 
   const handleLogin = async () => {
@@ -148,11 +269,142 @@ export function OwnerPanel({
     }
   };
 
+  const handlePhotoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setErrorMsg(null);
+    setPhotoProcessing(true);
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      setReferencePhotoUrlInput(dataUrl);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal memproses foto referensi.'
+      );
+    } finally {
+      setPhotoProcessing(false);
+    }
+  };
+
+  const parsedBatch = parseBatchUsernameInput(batchUsernamesInput);
+
   const handleSaveUsername = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !isAdmin) return;
     setErrorMsg(null);
 
+    const cleanDesc = descriptionInput.trim().slice(0, MAX_DESCRIPTION_LEN);
+    const cleanDate = keptDateInput.trim().slice(0, MAX_KEPT_DATE_LEN);
+    const cleanPhoto = referencePhotoUrlInput.trim();
+    if (cleanPhoto && !isSafeImageUrl(cleanPhoto)) {
+      setErrorMsg(
+        'Link foto tidak valid. Upload foto atau gunakan link diawali https:// (maks 250KB).'
+      );
+      return;
+    }
+
+    const cleanBuyerUsername =
+      statusInput === 'sold'
+        ? buyerUsernameInput.trim().slice(0, MAX_BUYER_USERNAME_LEN)
+        : '';
+
+    const rawPriceDigits = priceInput.replace(/[^0-9]/g, '');
+    const hasDefaultPrice = askOwnerPriceInput || rawPriceDigits.length > 0;
+    const defaultNumericPrice = askOwnerPriceInput ? 0 : Number(rawPriceDigits);
+
+    if (
+      !askOwnerPriceInput &&
+      rawPriceDigits.length > 0 &&
+      (!Number.isFinite(defaultNumericPrice) ||
+        defaultNumericPrice < 0 ||
+        defaultNumericPrice > MAX_PRICE)
+    ) {
+      setErrorMsg('Harga harus berupa angka valid (0 - 1.000.000.000).');
+      return;
+    }
+
+    // Batch creation mode (not active when editing an existing item)
+    if (!editingId && inputMode === 'batch') {
+      if (parsedBatch.invalidTokens.length > 0) {
+        setErrorMsg(
+          `Format username tidak valid: ${parsedBatch.invalidTokens.slice(0, 3).join(', ')}. Hanya boleh huruf, angka, dan underscore.`
+        );
+        return;
+      }
+
+      if (parsedBatch.entries.length === 0) {
+        setErrorMsg('Masukkan minimal 1 @username di daftar input banyak.');
+        return;
+      }
+
+      const needsDefaultPrice = parsedBatch.entries.some(
+        (entry) => entry.priceOverride === undefined && !entry.askOwnerOverride
+      );
+      if (needsDefaultPrice && !hasDefaultPrice) {
+        setErrorMsg(
+          'Harga wajib diisi (atau tulis harga di sebelah masing-masing @username).'
+        );
+        return;
+      }
+
+      setBusy(true);
+      try {
+        const chunkSize = 400;
+        const baseTs = Date.now();
+        for (let i = 0; i < parsedBatch.entries.length; i += chunkSize) {
+          const chunk = parsedBatch.entries.slice(i, i + chunkSize);
+          const batch = writeBatch(db);
+          chunk.forEach((entry, idx) => {
+            const globalIndex = i + idx;
+            const docId = `usn_${baseTs}_${globalIndex}_${Math.random().toString(36).slice(2, 6)}`;
+            const ref = doc(db, 'usernames', docId);
+            const resolvedAskOwner =
+              entry.askOwnerOverride !== undefined
+                ? entry.askOwnerOverride
+                : askOwnerPriceInput;
+            const resolvedPrice =
+              entry.priceOverride !== undefined
+                ? entry.priceOverride
+                : defaultNumericPrice;
+
+            batch.set(ref, {
+              username: entry.username,
+              category: categoryInput,
+              status: statusInput,
+              ...(cleanDesc ? { description: cleanDesc } : {}),
+              ...(cleanDate ? { keptDate: cleanDate } : {}),
+              price: resolvedAskOwner ? 0 : resolvedPrice,
+              askOwnerPrice: resolvedAskOwner,
+              availableForTrade: availableForTradeInput,
+              ...(cleanBuyerUsername
+                ? {
+                    buyerUsername: cleanBuyerUsername,
+                    buyerTagColor: buyerTagColorInput,
+                  }
+                : {}),
+              ...(cleanPhoto ? { referencePhotoUrl: cleanPhoto } : {}),
+              ownerUid: user.uid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          });
+          await batch.commit();
+        }
+
+        flashSuccess(
+          `${parsedBatch.entries.length} username berhasil ditambahkan ke kategori "${categoryInput}".`
+        );
+        resetUsernameForm();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'usernames');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    // Single create or update mode
     let normalized = usernameInput.trim();
     if (normalized && !normalized.startsWith('@')) {
       normalized = '@' + normalized;
@@ -165,26 +417,8 @@ export function OwnerPanel({
       return;
     }
 
-    const cleanDesc = descriptionInput.trim().slice(0, MAX_DESCRIPTION_LEN);
-    if (!cleanDesc) {
-      setErrorMsg('Keterangan username tidak boleh kosong.');
-      return;
-    }
-
-    const cleanDate = keptDateInput.trim().slice(0, MAX_KEPT_DATE_LEN);
-    if (!cleanDate) {
-      setErrorMsg('Tanggal keep tidak boleh kosong.');
-      return;
-    }
-
-    const numericPrice = askOwnerPriceInput
-      ? 0
-      : Number(priceInput.replace(/[^0-9]/g, ''));
-    if (
-      !askOwnerPriceInput &&
-      (!Number.isFinite(numericPrice) || numericPrice < 0 || numericPrice > MAX_PRICE)
-    ) {
-      setErrorMsg('Harga harus berupa angka valid (0 - 1.000.000.000).');
+    if (!hasDefaultPrice) {
+      setErrorMsg('Harga wajib diisi (atau pilih mode Ask Owner).');
       return;
     }
 
@@ -196,11 +430,14 @@ export function OwnerPanel({
           username: normalized,
           category: categoryInput,
           status: statusInput,
-          description: cleanDesc,
-          keptDate: cleanDate,
-          price: numericPrice,
+          description: cleanDesc ? cleanDesc : deleteField(),
+          keptDate: cleanDate ? cleanDate : deleteField(),
+          price: defaultNumericPrice,
           askOwnerPrice: askOwnerPriceInput,
           availableForTrade: availableForTradeInput,
+          buyerUsername: cleanBuyerUsername ? cleanBuyerUsername : deleteField(),
+          buyerTagColor: cleanBuyerUsername ? buyerTagColorInput : deleteField(),
+          referencePhotoUrl: cleanPhoto ? cleanPhoto : deleteField(),
           updatedAt: serverTimestamp(),
         });
         flashSuccess(`Username ${normalized} berhasil diperbarui.`);
@@ -211,11 +448,18 @@ export function OwnerPanel({
           username: normalized,
           category: categoryInput,
           status: statusInput,
-          description: cleanDesc,
-          keptDate: cleanDate,
-          price: numericPrice,
+          ...(cleanDesc ? { description: cleanDesc } : {}),
+          ...(cleanDate ? { keptDate: cleanDate } : {}),
+          price: defaultNumericPrice,
           askOwnerPrice: askOwnerPriceInput,
           availableForTrade: availableForTradeInput,
+          ...(cleanBuyerUsername
+            ? {
+                buyerUsername: cleanBuyerUsername,
+                buyerTagColor: buyerTagColorInput,
+              }
+            : {}),
+          ...(cleanPhoto ? { referencePhotoUrl: cleanPhoto } : {}),
           ownerUid: user.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -238,29 +482,53 @@ export function OwnerPanel({
 
   const handleEditClick = (item: UsernameItem) => {
     setEditingId(item.id);
+    setInputMode('single');
     setUsernameInput(item.username);
     setCategoryInput(item.category);
     setStatusInput(item.status);
-    setDescriptionInput(item.description);
-    setKeptDateInput(item.keptDate);
+    setDescriptionInput(item.description || '');
+    setKeptDateInput(item.keptDate && item.keptDate !== '-' ? item.keptDate : '');
     setPriceInput(String(item.price));
     setAskOwnerPriceInput(Boolean(item.askOwnerPrice));
     setAvailableForTradeInput(Boolean(item.availableForTrade));
+    setBuyerUsernameInput(item.buyerUsername || '');
+    setBuyerTagColorInput(
+      isBuyerTagColor(item.buyerTagColor) ? item.buyerTagColor : 'pink'
+    );
+    setReferencePhotoUrlInput(item.referencePhotoUrl || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleQuickStatus = async (item: UsernameItem, nextStatus: UsernameStatus) => {
     if (!isAdmin) return;
+    const cleanBuyer = item.buyerUsername?.trim();
+    const cleanDesc = item.description?.trim();
+    const cleanKept = item.keptDate?.trim();
+    const cleanPhoto = item.referencePhotoUrl?.trim();
     try {
       await updateDoc(doc(db, 'usernames', item.id), {
         username: item.username,
         category: item.category,
         status: nextStatus,
-        description: item.description,
-        keptDate: item.keptDate,
+        ...(cleanDesc ? { description: cleanDesc } : {}),
+        ...(cleanKept && cleanKept !== '-' ? { keptDate: cleanKept } : {}),
         price: item.price,
         askOwnerPrice: Boolean(item.askOwnerPrice),
         availableForTrade: Boolean(item.availableForTrade),
+        ...(cleanPhoto && isSafeImageUrl(cleanPhoto)
+          ? { referencePhotoUrl: cleanPhoto }
+          : {}),
+        ...(nextStatus === 'sold' && cleanBuyer
+          ? {
+              buyerUsername: cleanBuyer,
+              buyerTagColor: isBuyerTagColor(item.buyerTagColor)
+                ? item.buyerTagColor
+                : 'pink',
+            }
+          : {
+              buyerUsername: deleteField(),
+              buyerTagColor: deleteField(),
+            }),
         updatedAt: serverTimestamp(),
       });
       flashSuccess(`Status ${item.username} diubah ke "${nextStatus}".`);
@@ -272,16 +540,31 @@ export function OwnerPanel({
   const handleQuickTrade = async (item: UsernameItem) => {
     if (!isAdmin) return;
     const nextTrade = !item.availableForTrade;
+    const cleanBuyer = item.buyerUsername?.trim();
+    const cleanDesc = item.description?.trim();
+    const cleanKept = item.keptDate?.trim();
+    const cleanPhoto = item.referencePhotoUrl?.trim();
     try {
       await updateDoc(doc(db, 'usernames', item.id), {
         username: item.username,
         category: item.category,
         status: item.status,
-        description: item.description,
-        keptDate: item.keptDate,
+        ...(cleanDesc ? { description: cleanDesc } : {}),
+        ...(cleanKept && cleanKept !== '-' ? { keptDate: cleanKept } : {}),
         price: item.price,
         askOwnerPrice: Boolean(item.askOwnerPrice),
         availableForTrade: nextTrade,
+        ...(cleanPhoto && isSafeImageUrl(cleanPhoto)
+          ? { referencePhotoUrl: cleanPhoto }
+          : {}),
+        ...(item.status === 'sold' && cleanBuyer
+          ? {
+              buyerUsername: cleanBuyer,
+              buyerTagColor: isBuyerTagColor(item.buyerTagColor)
+                ? item.buyerTagColor
+                : 'pink',
+            }
+          : {}),
         updatedAt: serverTimestamp(),
       });
       flashSuccess(
@@ -472,7 +755,9 @@ export function OwnerPanel({
       ? usernames
       : filterCategory === 'trade'
         ? usernames.filter((u) => u.availableForTrade)
-        : usernames.filter((u) => u.category === filterCategory);
+        : filterCategory === 'sold'
+          ? usernames.filter((u) => u.status === 'sold')
+          : usernames.filter((u) => u.category === filterCategory);
 
   return (
     <div className="w-full max-w-5xl mx-auto px-4 pb-12 pt-2 space-y-6">
@@ -628,19 +913,107 @@ export function OwnerPanel({
                   )}
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-white">
-                    Username Telegram
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={usernameInput}
-                    onChange={(e) => setUsernameInput(e.target.value)}
-                    placeholder="@contohusn"
-                    className="w-full rounded-xl bg-white/10 border border-white/25 px-3.5 py-2.5 text-sm text-white placeholder-white/75 focus:outline-none focus:border-white"
-                  />
-                </div>
+                {!editingId && (
+                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/30 border border-white/15">
+                    <button
+                      type="button"
+                      onClick={() => setInputMode('single')}
+                      className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        inputMode === 'single'
+                          ? 'bg-[#729642] text-white shadow-sm'
+                          : 'text-white/90 hover:text-white'
+                      }`}
+                    >
+                      1 Username
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInputMode('batch')}
+                      className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                        inputMode === 'batch'
+                          ? 'bg-[#729642] text-white shadow-sm'
+                          : 'text-white/90 hover:text-white'
+                      }`}
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>Banyak Sekaligus</span>
+                    </button>
+                  </div>
+                )}
+
+                {!editingId && inputMode === 'batch' ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-xs font-semibold text-white">
+                        Daftar @username (Wajib)
+                      </label>
+                      <span className="text-[11px] font-semibold text-[#f3ffd8] tabular-nums">
+                        {parsedBatch.entries.length} siap simpan
+                      </span>
+                    </div>
+                    <textarea
+                      rows={4}
+                      value={batchUsernamesInput}
+                      onChange={(e) => setBatchUsernamesInput(e.target.value)}
+                      placeholder={'@contoh1\n@contoh2\n@contoh3 200k (bisa tambah harga di samping)'}
+                      className="w-full rounded-xl bg-white/10 border border-white/25 px-3.5 py-2.5 text-sm text-white placeholder-white/65 focus:outline-none focus:border-white leading-relaxed"
+                    />
+                    <p className="text-[11px] text-white/85 leading-snug">
+                      Tulis 1 username per baris (atau pisahkan koma/spasi). Harga bisa memakai kotak Harga di bawah atau ditulis langsung per baris (misal: <span className="font-mono-num">@usn 150k</span>).
+                    </p>
+                    {parsedBatch.entries.length > 0 && (
+                      <div className="rounded-xl bg-black/25 border border-white/15 px-3 py-2 text-xs text-white/95 max-h-24 overflow-y-auto space-y-1">
+                        {parsedBatch.entries.slice(0, 12).map((entry) => (
+                          <div
+                            key={entry.username}
+                            className="flex items-center justify-between gap-2"
+                          >
+                            <span className="font-bold truncate">
+                              {entry.username}
+                            </span>
+                            <span className="font-mono-num text-[11px] text-[#f3ffd8] shrink-0">
+                              {entry.askOwnerOverride
+                                ? 'Ask Owner'
+                                : entry.priceOverride !== undefined
+                                  ? formatRupiah(entry.priceOverride)
+                                  : askOwnerPriceInput
+                                    ? 'Ask Owner'
+                                    : priceInput.trim()
+                                      ? formatRupiah(
+                                          Number(priceInput.replace(/[^0-9]/g, '')) || 0
+                                        )
+                                      : 'Pakai harga utama'}
+                            </span>
+                          </div>
+                        ))}
+                        {parsedBatch.entries.length > 12 && (
+                          <p className="text-[11px] text-white/75">
+                            +{parsedBatch.entries.length - 12} username lainnya
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {parsedBatch.invalidTokens.length > 0 && (
+                      <p className="text-[11px] text-rose-200 font-semibold">
+                        Format kurang tepat: {parsedBatch.invalidTokens.slice(0, 3).join(', ')}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-white">
+                      Username Telegram (Wajib)
+                    </label>
+                    <input
+                      type="text"
+                      required={editingId !== null || inputMode === 'single'}
+                      value={usernameInput}
+                      onChange={(e) => setUsernameInput(e.target.value)}
+                      placeholder="@contohusn"
+                      className="w-full rounded-xl bg-white/10 border border-white/25 px-3.5 py-2.5 text-sm text-white placeholder-white/75 focus:outline-none focus:border-white"
+                    />
+                  </div>
+                )}
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
@@ -687,11 +1060,72 @@ export function OwnerPanel({
                   </div>
                 </div>
 
+                {statusInput === 'sold' && (
+                  <div className="rounded-2xl bg-black/25 border border-white/25 p-3.5 space-y-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="block text-xs font-semibold text-white">
+                          Tag Username Pembeli (Opsional)
+                        </label>
+                        <span className="text-[11px] text-white/80">
+                          Tidak wajib diisi
+                        </span>
+                      </div>
+                      <input
+                        type="text"
+                        maxLength={MAX_BUYER_USERNAME_LEN}
+                        value={buyerUsernameInput}
+                        onChange={(e) => setBuyerUsernameInput(e.target.value)}
+                        placeholder="contoh: @pembeli (kosongkan jika tanpa tag)"
+                        className="w-full rounded-xl bg-white/10 border border-white/25 px-3.5 py-2 text-sm text-white placeholder-white/70 focus:outline-none focus:border-white"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-white">
+                          Pilih Warna Tag Pembeli
+                        </span>
+                        {buyerUsernameInput.trim() && (
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${BUYER_TAG_STYLES[buyerTagColorInput].badgeClass}`}
+                          >
+                            {buyerUsernameInput.trim()}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {BUYER_TAG_COLORS.map((colorKey) => {
+                          const style = BUYER_TAG_STYLES[colorKey];
+                          const isSelected = buyerTagColorInput === colorKey;
+                          return (
+                            <button
+                              key={colorKey}
+                              type="button"
+                              onClick={() => setBuyerTagColorInput(colorKey)}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-semibold border transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#729642] border-white text-white shadow-sm scale-[1.03]'
+                                  : 'bg-white/10 hover:bg-white/20 border-white/20 text-white/95'
+                              }`}
+                            >
+                              <span
+                                className={`w-3 h-3 rounded-full border shrink-0 ${style.swatchClass}`}
+                              />
+                              <span>{style.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="space-y-3">
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <label className="block text-xs font-semibold text-white">
-                        Harga
+                        Harga (Wajib)
                       </label>
                       <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-black/30 border border-white/15">
                         <button
@@ -728,27 +1162,38 @@ export function OwnerPanel({
                         type="number"
                         min={0}
                         max={MAX_PRICE}
-                        required
                         value={priceInput}
                         onChange={(e) => setPriceInput(e.target.value)}
-                        placeholder="150000"
+                        placeholder={
+                          inputMode === 'batch'
+                            ? 'contoh: 150000 (default untuk daftar tanpa harga)'
+                            : 'contoh: 150000'
+                        }
                         className="w-full rounded-xl bg-white/10 border border-white/25 px-3.5 py-2.5 text-sm text-white placeholder-white/75 font-mono-num focus:outline-none focus:border-white"
                       />
                     )}
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-white">
-                      Tanggal Keep
-                    </label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-xs font-semibold text-white">
+                        Tanggal Keep (Opsional)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setKeptDateInput(getTodayFormatted())}
+                        className="text-[11px] font-semibold text-[#d8ff9f] hover:text-white underline cursor-pointer"
+                      >
+                        Isi hari ini
+                      </button>
+                    </div>
                     <input
                       type="text"
-                      required
                       maxLength={MAX_KEPT_DATE_LEN}
                       value={keptDateInput}
                       onChange={(e) => setKeptDateInput(e.target.value)}
-                      placeholder="24 - 11 - 2026"
-                      className="w-full rounded-xl bg-white/10 border border-white/25 px-3.5 py-2.5 text-sm text-white placeholder-white/75 font-mono-num focus:outline-none focus:border-white"
+                      placeholder="Kosongkan jika tidak perlu (misal: 24 - 11 - 2026)"
+                      className="w-full rounded-xl bg-white/10 border border-white/25 px-3.5 py-2.5 text-sm text-white placeholder-white/70 font-mono-num focus:outline-none focus:border-white"
                     />
                   </div>
                 </div>
@@ -756,7 +1201,7 @@ export function OwnerPanel({
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="block text-xs font-semibold text-white">
-                      Keterangan
+                      Keterangan (Opsional)
                     </label>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {DESCRIPTION_PRESETS.map((preset) => {
@@ -781,13 +1226,74 @@ export function OwnerPanel({
                   </div>
                   <textarea
                     rows={2}
-                    required
                     maxLength={MAX_DESCRIPTION_LEN}
                     value={descriptionInput}
                     onChange={(e) => setDescriptionInput(e.target.value)}
-                    placeholder="username bersih / available nego / nett / not for sale"
-                    className="w-full rounded-xl bg-white/10 border border-white/25 px-3.5 py-2.5 text-sm text-white placeholder-white/75 focus:outline-none focus:border-white resize-none"
+                    placeholder="Opsional: username bersih / based on karakter / available nego"
+                    className="w-full rounded-xl bg-white/10 border border-white/25 px-3.5 py-2.5 text-sm text-white placeholder-white/70 focus:outline-none focus:border-white resize-none"
                   />
+                </div>
+
+                {/* Optional Reference Photo */}
+                <div className="rounded-2xl bg-black/25 border border-white/20 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-white">
+                      Foto Referensi (Opsional)
+                    </span>
+                    <span className="text-[11px] text-white/80">
+                      Tidak wajib diisi
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#729642] hover:bg-[#82aa4c] text-white text-xs font-bold cursor-pointer transition-colors">
+                      <ImagePlus className="w-4 h-4" />
+                      <span>{photoProcessing ? 'Memproses...' : 'Pilih Foto'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={photoProcessing}
+                        onChange={handlePhotoFileUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={MAX_REFERENCE_PHOTO_LEN}
+                      value={
+                        referencePhotoUrlInput.startsWith('data:image/')
+                          ? ''
+                          : referencePhotoUrlInput
+                      }
+                      onChange={(e) => setReferencePhotoUrlInput(e.target.value)}
+                      placeholder="atau tempel link foto https://..."
+                      className="flex-1 min-w-[160px] rounded-xl bg-white/10 border border-white/25 px-3 py-2 text-xs text-white placeholder-white/65 focus:outline-none focus:border-white"
+                    />
+                  </div>
+
+                  {referencePhotoUrlInput && isSafeImageUrl(referencePhotoUrlInput) && (
+                    <div className="flex items-center gap-3 pt-1">
+                      <img
+                        src={referencePhotoUrlInput}
+                        alt="Pratinjau foto referensi"
+                        referrerPolicy="no-referrer"
+                        className="w-16 h-16 rounded-xl object-cover border border-white/35 bg-black/30 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="text-[11px] text-[#f3ffd8] font-semibold">
+                          Foto siap ditampilkan di keterangan username.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setReferencePhotoUrlInput('')}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-200 hover:text-rose-100 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>Hapus Foto</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-between gap-3 rounded-xl bg-white/10 border border-white/20 px-3.5 py-2.5">
@@ -827,7 +1333,7 @@ export function OwnerPanel({
 
                 <button
                   type="submit"
-                  disabled={busy}
+                  disabled={busy || photoProcessing}
                   className="w-full min-h-[46px] rounded-full bg-[#729642] hover:bg-[#82aa4c] disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition-colors cursor-pointer"
                 >
                   {editingId ? <Save className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
@@ -836,7 +1342,9 @@ export function OwnerPanel({
                       ? 'Menyimpan...'
                       : editingId
                         ? 'Simpan Perubahan'
-                        : 'Simpan ke Gallery'}
+                        : inputMode === 'batch'
+                          ? `Simpan ${parsedBatch.entries.length || ''} Username Sekaligus`.trim()
+                          : 'Simpan ke Gallery'}
                   </span>
                 </button>
 
@@ -863,7 +1371,7 @@ export function OwnerPanel({
                     value={filterCategory}
                     onChange={(e) =>
                       setFilterCategory(
-                        e.target.value as 'all' | 'trade' | UsernameCategory
+                        e.target.value as 'all' | 'trade' | 'sold' | UsernameCategory
                       )
                     }
                     className="rounded-xl bg-[#253b16] border border-white/25 px-3 py-1.5 text-xs font-semibold text-white focus:outline-none"
@@ -871,6 +1379,9 @@ export function OwnerPanel({
                     <option value="all">Semua Kategori ({usernames.length})</option>
                     <option value="trade">
                       Available Trade ({usernames.filter((u) => u.availableForTrade).length})
+                    </option>
+                    <option value="sold">
+                      Sold Out ({usernames.filter((u) => u.status === 'sold').length})
                     </option>
                     {USERNAME_CATEGORIES.map((c) => (
                       <option key={c} value={c}>
@@ -900,9 +1411,28 @@ export function OwnerPanel({
                               {item.category} · {item.status}
                               {item.availableForTrade ? ' · open trade' : ''}
                             </span>
+                            {item.status === 'sold' && item.buyerUsername?.trim() && (
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                                  BUYER_TAG_STYLES[
+                                    isBuyerTagColor(item.buyerTagColor)
+                                      ? item.buyerTagColor
+                                      : 'pink'
+                                  ].badgeClass
+                                }`}
+                              >
+                                {item.buyerUsername.trim()}
+                              </span>
+                            )}
                           </div>
                           <p className="text-xs text-white/95 mt-0.5 font-mono-num">
-                            {formatUsernamePrice(item)} · Keep: {item.keptDate}
+                            {item.status === 'sold'
+                              ? 'Sold Out (harga disembunyikan)'
+                              : formatUsernamePrice(item)}
+                            {item.keptDate && item.keptDate !== '-'
+                              ? ` · Keep: ${item.keptDate}`
+                              : ''}
+                            {item.referencePhotoUrl ? ' · ada foto' : ''}
                           </p>
                         </div>
 

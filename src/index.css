@@ -71,3 +71,132 @@
   color: #f3ffe2;
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
 }
+
+@keyframes premiumBubbleGlow {
+  0%,
+  100% {
+    border-color: rgba(255, 242, 178, 0.72);
+    box-shadow:
+      0 10px 28px rgba(10, 24, 6, 0.28),
+      0 0 14px rgba(255, 236, 153, 0.38),
+      inset 0 2px 5px rgba(255, 250, 210, 0.65),
+      inset 0 -2px 4px rgba(0, 0, 0, 0.12);
+  }
+  50% {
+    border-color: rgba(255, 255, 255, 0.96);
+    box-shadow:
+      0 12px 32px rgba(10, 24, 6, 0.34),
+      0 0 24px rgba(255, 243, 176, 0.72),
+      0 0 40px rgba(185, 248, 118, 0.35),
+      inset 0 2px 7px rgba(255, 255, 235, 0.85),
+      inset 0 -2px 4px rgba(0, 0, 0, 0.12);
+  }
+}
+
+@keyframes shineSweep {
+  0% {
+    transform: translateX(-160%) skewX(-24deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  55% {
+    transform: translateX(240%) skewX(-24deg);
+    opacity: 0.85;
+  }
+  65%,
+  100% {
+    transform: translateX(240%) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes twinkleColorSlow {
+  0%,
+  100% {
+    color: #fff6c2;
+    text-shadow:
+      0 0 8px rgba(255, 241, 168, 0.65),
+      0 1px 2px rgba(0, 0, 0, 0.55);
+  }
+  25% {
+    color: #d7ff99;
+    text-shadow:
+      0 0 10px rgba(198, 255, 130, 0.7),
+      0 1px 2px rgba(0, 0, 0, 0.55);
+  }
+  50% {
+    color: #ffdbf2;
+    text-shadow:
+      0 0 10px rgba(255, 200, 236, 0.72),
+      0 1px 2px rgba(0, 0, 0, 0.55);
+  }
+  75% {
+    color: #ffffff;
+    text-shadow:
+      0 0 12px rgba(255, 255, 255, 0.82),
+      0 1px 2px rgba(0, 0, 0, 0.55);
+  }
+}
+
+/* Shining bubble effect for >100k usernames */
+.glass-pill-shining {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 252, 224, 0.44) 0%,
+    rgba(255, 245, 198, 0.2) 55%,
+    rgba(255, 255, 255, 0.28) 100%
+  );
+  animation: premiumBubbleGlow 3.2s ease-in-out infinite;
+}
+
+.glass-pill-shining::after {
+  content: '';
+  position: absolute;
+  top: -25%;
+  left: 0;
+  width: 45%;
+  height: 150%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 252, 225, 0.65) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: shineSweep 3.4s ease-in-out infinite;
+}
+
+.glass-pill-shining:hover {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 253, 232, 0.54) 0%,
+    rgba(255, 246, 206, 0.28) 55%,
+    rgba(255, 255, 255, 0.36) 100%
+  );
+}
+
+/* Slow twinkling color text for >100k username descriptions */
+.text-twinkle-slow {
+  animation: twinkleColorSlow 4.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-pill-shining,
+  .glass-pill-shining::after,
+  .text-twinkle-slow {
+    animation: none;
+  }
+  .glass-pill-shining {
+    border-color: rgba(255, 242, 178, 0.85);
+    box-shadow:
+      0 10px 28px rgba(10, 24, 6, 0.28),
+      0 0 16px rgba(255, 236, 153, 0.48);
+  }
+  .text-twinkle-slow {
+    color: #fff6c2;
+  }
+}

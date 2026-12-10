@@ -40,14 +40,12 @@
         },
         "description": {
           "type": "string",
-          "description": "Condition or notes about the username (e.g. username bersih, available nego, nett, not for sale)",
-          "minLength": 1,
+          "description": "Optional notes about the username (e.g. username bersih, available nego, nett, not for sale)",
           "maxLength": 300
         },
         "keptDate": {
           "type": "string",
-          "description": "Date when the username was kept (e.g., 24 - 11 - 2026)",
-          "minLength": 1,
+          "description": "Optional date when the username was kept (e.g., 24 - 11 - 2026)",
           "maxLength": 32
         },
         "price": {
@@ -61,6 +59,33 @@
         "availableForTrade": {
           "type": "boolean",
           "description": "When true, the username is available for trade"
+        },
+        "buyerUsername": {
+          "type": "string",
+          "description": "Optional buyer Telegram username or name shown when sold",
+          "maxLength": 64
+        },
+        "buyerTagColor": {
+          "type": "string",
+          "description": "Color theme for the optional buyer username tag",
+          "enum": [
+            "pink",
+            "merah",
+            "biru",
+            "abu abu",
+            "hitam",
+            "hijau",
+            "kuning",
+            "ungu",
+            "putih",
+            "coklat",
+            "gold"
+          ]
+        },
+        "referencePhotoUrl": {
+          "type": "string",
+          "description": "Optional reference photo URL or compressed data URL showing what the username is based on",
+          "maxLength": 250000
         },
         "ownerUid": {
           "type": "string",
@@ -83,8 +108,6 @@
         "username",
         "category",
         "status",
-        "description",
-        "keptDate",
         "price",
         "ownerUid",
         "createdAt",
