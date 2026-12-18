@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   deleteDoc,
   deleteField,
@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 import { type User } from 'firebase/auth';
 import {
+  AlertTriangle,
   Check,
   ImagePlus,
   Layers,
@@ -56,6 +57,7 @@ import {
   type UsernameStatus,
 } from '../types';
 import { compressImageToDataUrl, isSafeImageUrl } from '../utils/imageCompress';
+import { KeptDateCalendarPicker } from './KeptDateCalendarPicker';
 
 interface OwnerPanelProps {
   user: User | null;
@@ -118,10 +120,13 @@ function parsePriceToken(raw: string): { price?: number; askOwner?: boolean } | 
 function parseBatchUsernameInput(text: string): {
   entries: ParsedBatchEntry[];
   invalidTokens: string[];
+  duplicateInBatch: string[];
 } {
   const entries: ParsedBatchEntry[] = [];
   const invalidTokens: string[] = [];
+  const duplicateInBatch: string[] = [];
   const seen = new Set<string>();
+  const seenDupes = new Set<string>();
 
   const lines = text.split(/\r?\n/);
   for (const rawLine of lines) {
@@ -146,6 +151,9 @@ function parseBatchUsernameInput(text: string): {
               priceOverride: parsedPrice.price,
               askOwnerOverride: parsedPrice.askOwner,
             });
+          } else if (!seenDupes.has(lower)) {
+            seenDupes.add(lower);
+            duplicateInBatch.push(maybeHandle);
           }
         } else {
           invalidTokens.push(sepMatch[1]);
@@ -163,6 +171,9 @@ function parseBatchUsernameInput(text: string): {
         if (!seen.has(lower)) {
           seen.add(lower);
           entries.push({ username: normalized });
+        } else if (!seenDupes.has(lower)) {
+          seenDupes.add(lower);
+          duplicateInBatch.push(normalized);
         }
       } else {
         invalidTokens.push(token);
@@ -170,7 +181,7 @@ function parseBatchUsernameInput(text: string): {
     }
   }
 
-  return { entries, invalidTokens };
+  return { entries, invalidTokens, duplicateInBatch };
 }
 
 export function OwnerPanel({
@@ -185,6 +196,7 @@ export function OwnerPanel({
 }: OwnerPanelProps) {
   const [activeTab, setActiveTab] = useState<'usernames' | 'settings' | 'admins'>('usernames');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [warningMsg, setWarningMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -240,7 +252,7 @@ export function OwnerPanel({
   const flashSuccess = (msg: string) => {
     setErrorMsg(null);
     setStatusMsg(msg);
-    setTimeout(() => setStatusMsg(null), 3500);
+    setTimeout(() => setStatusMsg(null), 4500);
   };
 
   const resetUsernameForm = () => {
@@ -250,7 +262,7 @@ export function OwnerPanel({
     setStatusInput('available to buy');
     setDescriptionInput('');
     setKeptDateInput('');
-    setPriceInput(categoryInput === 'sermabu' ? '5000' : '');
+    setPriceInput('');
     setAskOwnerPriceInput(false);
     setAvailableForTradeInput(false);
     setBuyerUsernameInput('');
@@ -287,12 +299,50 @@ export function OwnerPanel({
     }
   };
 
-  const parsedBatch = parseBatchUsernameInput(batchUsernamesInput);
+  const existingByHandle = useMemo(() => {
+    const map = new Map<string, UsernameItem>();
+    for (const item of usernames) {
+      const key = item.username.trim().toLowerCase();
+      if (key && !map.has(key)) {
+        map.set(key, item);
+      }
+    }
+    return map;
+  }, [usernames]);
+
+  const parsedBatch = useMemo(
+    () => parseBatchUsernameInput(batchUsernamesInput),
+    [batchUsernamesInput]
+  );
+
+  const singleDuplicateMatch = useMemo(() => {
+    const trimmed = usernameInput.trim();
+    if (!trimmed) return null;
+    const normalized = trimmed.startsWith('@') ? trimmed : `@${trimmed}`;
+    const match = existingByHandle.get(normalized.toLowerCase());
+    if (!match || match.id === editingId) return null;
+    return match;
+  }, [usernameInput, existingByHandle, editingId]);
+
+  const { batchNewEntries, batchExistingMatches } = useMemo(() => {
+    const newList: ParsedBatchEntry[] = [];
+    const dupMatches: Array<{ entry: ParsedBatchEntry; existing: UsernameItem }> = [];
+    for (const entry of parsedBatch.entries) {
+      const existing = existingByHandle.get(entry.username.toLowerCase());
+      if (existing) {
+        dupMatches.push({ entry, existing });
+      } else {
+        newList.push(entry);
+      }
+    }
+    return { batchNewEntries: newList, batchExistingMatches: dupMatches };
+  }, [parsedBatch.entries, existingByHandle]);
 
   const handleSaveUsername = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !isAdmin) return;
     setErrorMsg(null);
+    setWarningMsg(null);
 
     const cleanDesc = descriptionInput.trim().slice(0, MAX_DESCRIPTION_LEN);
     const cleanDate = keptDateInput.trim().slice(0, MAX_KEPT_DATE_LEN);
@@ -338,7 +388,21 @@ export function OwnerPanel({
         return;
       }
 
-      const needsDefaultPrice = parsedBatch.entries.some(
+      if (batchNewEntries.length === 0) {
+        const preview = batchExistingMatches
+          .slice(0, 4)
+          .map(
+            ({ existing }) =>
+              `${existing.username} (${formatUsernamePrice(existing)} · ${existing.category})`
+          )
+          .join(', ');
+        setErrorMsg(
+          `Tidak ada username yang disimpan karena semuanya sudah pernah dimasukkan: ${preview}${batchExistingMatches.length > 4 ? ` (+${batchExistingMatches.length - 4} lainnya)` : ''}.`
+        );
+        return;
+      }
+
+      const needsDefaultPrice = batchNewEntries.some(
         (entry) => entry.priceOverride === undefined && !entry.askOwnerOverride
       );
       if (needsDefaultPrice && !hasDefaultPrice) {
@@ -352,8 +416,8 @@ export function OwnerPanel({
       try {
         const chunkSize = 400;
         const baseTs = Date.now();
-        for (let i = 0; i < parsedBatch.entries.length; i += chunkSize) {
-          const chunk = parsedBatch.entries.slice(i, i + chunkSize);
+        for (let i = 0; i < batchNewEntries.length; i += chunkSize) {
+          const chunk = batchNewEntries.slice(i, i + chunkSize);
           const batch = writeBatch(db);
           chunk.forEach((entry, idx) => {
             const globalIndex = i + idx;
@@ -392,9 +456,33 @@ export function OwnerPanel({
           await batch.commit();
         }
 
+        const skipParts: string[] = [];
+        if (batchExistingMatches.length > 0) {
+          const listText = batchExistingMatches
+            .slice(0, 4)
+            .map(
+              ({ existing }) =>
+                `${existing.username} (${formatUsernamePrice(existing)} · ${existing.category})`
+            )
+            .join(', ');
+          skipParts.push(
+            `${batchExistingMatches.length} sudah ada & dilewati: ${listText}${batchExistingMatches.length > 4 ? ` (+${batchExistingMatches.length - 4} lainnya)` : ''}`
+          );
+        }
+        if (parsedBatch.duplicateInBatch.length > 0) {
+          skipParts.push(
+            `${parsedBatch.duplicateInBatch.length} ketik ganda otomatis dijadikan 1x (${parsedBatch.duplicateInBatch.slice(0, 4).join(', ')})`
+          );
+        }
+
         flashSuccess(
-          `${parsedBatch.entries.length} username berhasil ditambahkan ke kategori "${categoryInput}".`
+          `${batchNewEntries.length} username baru berhasil ditambahkan ke kategori "${categoryInput}".`
         );
+        if (skipParts.length > 0) {
+          setWarningMsg(
+            `Otomatis dicegah dobel — ${skipParts.join(' | ')}.`
+          );
+        }
         resetUsernameForm();
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, 'usernames');
@@ -413,6 +501,14 @@ export function OwnerPanel({
     if (!USERNAME_REGEX.test(normalized) || normalized.length > MAX_USERNAME_LEN) {
       setErrorMsg(
         'Format username harus diawali @ dan hanya berisi huruf, angka, atau underscore (contoh: @kerocoo).'
+      );
+      return;
+    }
+
+    const duplicateItem = existingByHandle.get(normalized.toLowerCase());
+    if (duplicateItem && duplicateItem.id !== editingId) {
+      setErrorMsg(
+        `Username ${duplicateItem.username} sudah pernah dimasukkan! Kategori: ${duplicateItem.category} · Harga: ${formatUsernamePrice(duplicateItem)} · Status: ${duplicateItem.status}. Tidak disimpan ganda.`
       );
       return;
     }
@@ -885,6 +981,23 @@ export function OwnerPanel({
             </div>
           )}
 
+          {warningMsg && (
+            <div className="rounded-2xl bg-amber-950/85 border border-amber-300/50 px-4 py-3 text-xs sm:text-sm font-medium text-amber-100 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-200" />
+                <span>{warningMsg}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWarningMsg(null)}
+                aria-label="Tutup peringatan"
+                className="text-amber-200 hover:text-white shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
           {errorMsg && (
             <div className="rounded-2xl bg-rose-950/80 border border-rose-400/50 px-4 py-3 text-sm font-medium text-rose-100">
               {errorMsg}
@@ -948,7 +1061,7 @@ export function OwnerPanel({
                         Daftar @username (Wajib)
                       </label>
                       <span className="text-[11px] font-semibold text-[#f3ffd8] tabular-nums">
-                        {parsedBatch.entries.length} siap simpan
+                        {batchNewEntries.length} baru siap simpan
                       </span>
                     </div>
                     <textarea
@@ -959,33 +1072,83 @@ export function OwnerPanel({
                       className="w-full rounded-xl bg-white/10 border border-white/25 px-3.5 py-2.5 text-sm text-white placeholder-white/65 focus:outline-none focus:border-white leading-relaxed"
                     />
                     <p className="text-[11px] text-white/85 leading-snug">
-                      Tulis 1 username per baris (atau pisahkan koma/spasi). Harga bisa memakai kotak Harga di bawah atau ditulis langsung per baris (misal: <span className="font-mono-num">@usn 150k</span>).
+                      Tulis 1 username per baris (atau pisahkan koma/spasi). Harga bisa memakai kotak Harga di bawah atau ditulis langsung per baris (misal: <span className="font-mono-num">@usn 150k</span>). Username yang sama otomatis tidak masuk dua kali.
                     </p>
-                    {parsedBatch.entries.length > 0 && (
-                      <div className="rounded-xl bg-black/25 border border-white/15 px-3 py-2 text-xs text-white/95 max-h-24 overflow-y-auto space-y-1">
-                        {parsedBatch.entries.slice(0, 12).map((entry) => (
-                          <div
-                            key={entry.username}
-                            className="flex items-center justify-between gap-2"
-                          >
-                            <span className="font-bold truncate">
-                              {entry.username}
-                            </span>
-                            <span className="font-mono-num text-[11px] text-[#f3ffd8] shrink-0">
-                              {entry.askOwnerOverride
-                                ? 'Ask Owner'
-                                : entry.priceOverride !== undefined
-                                  ? formatRupiah(entry.priceOverride)
-                                  : askOwnerPriceInput
-                                    ? 'Ask Owner'
-                                    : priceInput.trim()
-                                      ? formatRupiah(
-                                          Number(priceInput.replace(/[^0-9]/g, '')) || 0
-                                        )
-                                      : 'Pakai harga utama'}
-                            </span>
-                          </div>
+                    {(batchExistingMatches.length > 0 ||
+                      parsedBatch.duplicateInBatch.length > 0) && (
+                      <div className="rounded-xl bg-amber-950/80 border border-amber-300/45 px-3 py-2.5 text-xs text-amber-100 space-y-1.5">
+                        <div className="flex items-center gap-1.5 font-bold text-amber-200">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                          <span>Username duplikat terdeteksi (otomatis dilewati)</span>
+                        </div>
+                        {batchExistingMatches.slice(0, 6).map(({ existing }) => (
+                          <p key={existing.id} className="leading-snug">
+                            <span className="font-bold text-white">{existing.username}</span>{' '}
+                            sudah pernah dimasukkan ({existing.category} ·{' '}
+                            <span className="font-mono-num font-bold text-amber-200">
+                              {formatUsernamePrice(existing)}
+                            </span>{' '}
+                            · {existing.status})
+                          </p>
                         ))}
+                        {batchExistingMatches.length > 6 && (
+                          <p className="text-[11px] text-amber-200">
+                            +{batchExistingMatches.length - 6} username lainnya sudah ada di katalog
+                          </p>
+                        )}
+                        {parsedBatch.duplicateInBatch.length > 0 && (
+                          <p className="leading-snug text-amber-100">
+                            Ketik dobel di daftar ini (disimpan 1x):{' '}
+                            <span className="font-bold text-white">
+                              {parsedBatch.duplicateInBatch.slice(0, 5).join(', ')}
+                            </span>
+                            {parsedBatch.duplicateInBatch.length > 5
+                              ? ` (+${parsedBatch.duplicateInBatch.length - 5})`
+                              : ''}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {parsedBatch.entries.length > 0 && (
+                      <div className="rounded-xl bg-black/25 border border-white/15 px-3 py-2 text-xs text-white/95 max-h-28 overflow-y-auto space-y-1">
+                        {parsedBatch.entries.slice(0, 12).map((entry) => {
+                          const existing = existingByHandle.get(
+                            entry.username.toLowerCase()
+                          );
+                          return (
+                            <div
+                              key={entry.username}
+                              className="flex items-center justify-between gap-2"
+                            >
+                              <span
+                                className={`font-bold truncate ${
+                                  existing ? 'line-through text-amber-200/80' : ''
+                                }`}
+                              >
+                                {entry.username}
+                              </span>
+                              <span
+                                className={`font-mono-num text-[11px] shrink-0 ${
+                                  existing ? 'text-amber-200 font-semibold' : 'text-[#f3ffd8]'
+                                }`}
+                              >
+                                {existing
+                                  ? `Sudah ada · ${formatUsernamePrice(existing)}`
+                                  : entry.askOwnerOverride
+                                    ? 'Ask Owner'
+                                    : entry.priceOverride !== undefined
+                                      ? formatRupiah(entry.priceOverride)
+                                      : askOwnerPriceInput
+                                        ? 'Ask Owner'
+                                        : priceInput.trim()
+                                          ? formatRupiah(
+                                              Number(priceInput.replace(/[^0-9]/g, '')) || 0
+                                            )
+                                          : 'Pakai harga utama'}
+                              </span>
+                            </div>
+                          );
+                        })}
                         {parsedBatch.entries.length > 12 && (
                           <p className="text-[11px] text-white/75">
                             +{parsedBatch.entries.length - 12} username lainnya
@@ -1012,6 +1175,33 @@ export function OwnerPanel({
                       placeholder="@contohusn"
                       className="w-full rounded-xl bg-white/10 border border-white/25 px-3.5 py-2.5 text-sm text-white placeholder-white/75 focus:outline-none focus:border-white"
                     />
+                    {singleDuplicateMatch && (
+                      <div className="rounded-xl bg-amber-950/80 border border-amber-300/50 px-3 py-2.5 text-xs text-amber-100 space-y-1.5">
+                        <div className="flex items-start gap-2">
+                          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-200" />
+                          <div className="leading-snug">
+                            <p className="font-bold text-white">
+                              {singleDuplicateMatch.username} sudah pernah dimasukkan!
+                            </p>
+                            <p className="text-amber-100 mt-0.5">
+                              Kategori: <span className="font-semibold">{singleDuplicateMatch.category}</span> · Harga:{' '}
+                              <span className="font-mono-num font-bold text-amber-200">
+                                {formatUsernamePrice(singleDuplicateMatch)}
+                              </span>{' '}
+                              · Status: {singleDuplicateMatch.status}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleEditClick(singleDuplicateMatch)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-200/20 hover:bg-amber-200/30 border border-amber-200/40 text-[11px] font-bold text-amber-100 cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>Edit Data yang Sudah Ada</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1022,19 +1212,14 @@ export function OwnerPanel({
                     </label>
                     <select
                       value={categoryInput}
-                      onChange={(e) => {
-                        const nextCat = e.target.value as UsernameCategory;
-                        setCategoryInput(nextCat);
-                        if (!editingId && nextCat === 'sermabu') {
-                          setAskOwnerPriceInput(false);
-                          setPriceInput('5000');
-                        }
-                      }}
+                      onChange={(e) =>
+                        setCategoryInput(e.target.value as UsernameCategory)
+                      }
                       className="w-full rounded-xl bg-[#253b16] border border-white/25 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-white"
                     >
                       {USERNAME_CATEGORIES.map((cat) => (
                         <option key={cat} value={cat}>
-                          {cat === 'sermabu' ? 'sermabu (serba 5rb)' : cat}
+                          {cat}
                         </option>
                       ))}
                     </select>
@@ -1174,28 +1359,10 @@ export function OwnerPanel({
                     )}
                   </div>
 
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="block text-xs font-semibold text-white">
-                        Tanggal Keep (Opsional)
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setKeptDateInput(getTodayFormatted())}
-                        className="text-[11px] font-semibold text-[#d8ff9f] hover:text-white underline cursor-pointer"
-                      >
-                        Isi hari ini
-                      </button>
-                    </div>
-                    <input
-                      type="text"
-                      maxLength={MAX_KEPT_DATE_LEN}
-                      value={keptDateInput}
-                      onChange={(e) => setKeptDateInput(e.target.value)}
-                      placeholder="Kosongkan jika tidak perlu (misal: 24 - 11 - 2026)"
-                      className="w-full rounded-xl bg-white/10 border border-white/25 px-3.5 py-2.5 text-sm text-white placeholder-white/70 font-mono-num focus:outline-none focus:border-white"
-                    />
-                  </div>
+                  <KeptDateCalendarPicker
+                    value={keptDateInput}
+                    onChange={setKeptDateInput}
+                  />
                 </div>
 
                 <div className="space-y-1.5">
@@ -1343,7 +1510,7 @@ export function OwnerPanel({
                       : editingId
                         ? 'Simpan Perubahan'
                         : inputMode === 'batch'
-                          ? `Simpan ${parsedBatch.entries.length || ''} Username Sekaligus`.trim()
+                          ? `Simpan ${batchNewEntries.length || ''} Username Baru`.trim()
                           : 'Simpan ke Gallery'}
                   </span>
                 </button>

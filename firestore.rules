@@ -47,7 +47,8 @@ service cloud.firestore {
         'collect only',
         'idol',
         '2D',
-        'sermabu'
+        'tamdal',
+        'flash sale'
       ];
     }
 

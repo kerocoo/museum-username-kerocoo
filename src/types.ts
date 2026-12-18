@@ -9,7 +9,8 @@ export const USERNAME_CATEGORIES = [
   'collect only',
   'idol',
   '2D',
-  'sermabu',
+  'tamdal',
+  'flash sale',
 ] as const;
 
 export type UsernameCategory = (typeof USERNAME_CATEGORIES)[number];
@@ -106,6 +107,12 @@ export const DESCRIPTION_PRESETS = [
   'nett',
   'not for sale',
   'ready pindah',
+  'avail cicil',
+  'flash sale',
+  'inrush',
+  'diskon 10%',
+  'fullpay diskon 15%',
+  'spesial harga',
 ] as const;
 
 export const USERNAME_REGEX = /^@[a-zA-Z0-9_]{1,63}$/;

@@ -255,7 +255,10 @@ function GalleryApp() {
           return {
             id: d.id,
             username: String(data.username || ''),
-            category: data.category as UsernameCategory,
+            category:
+              data.category === 'sermabu'
+                ? 'tamdal'
+                : (data.category as UsernameCategory),
             status: data.status || 'available to buy',
             description: rawDesc || undefined,
             keptDate: rawKept && rawKept !== '-' ? rawKept : undefined,
@@ -555,7 +558,7 @@ function GalleryApp() {
                 <div className="space-y-2 rounded-xl bg-black/25 border border-white/15 p-3">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-[#f5ffde]">
-                      Pilih Musik Alam
+                      Pilih Lagu
                     </span>
                     <span className="text-[11px] text-white/85 truncate max-w-[145px]">
                       {MUSIC_TRACKS.find((t) => t.id === musicTrack)?.title}
@@ -574,9 +577,8 @@ function GalleryApp() {
                             setMusicTrackState(track.id);
                             if (!musicOn) {
                               setMusicOn(true);
-                              setMusicEnabled(true);
                             }
-                            setMusicTrack(track.id);
+                            setMusicTrack(track.id, !musicOn);
                             if (soundOn) {
                               playCuteSound('pop');
                             }
@@ -868,9 +870,7 @@ function GalleryApp() {
                       {category}
                     </span>
                     <span className="text-[11px] font-medium text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)] tabular-nums">
-                      {category === 'sermabu'
-                        ? `serba 5rb · ${count} usn`
-                        : `${count} username`}
+                      {`${count} username`}
                     </span>
                   </button>
                 );
@@ -900,11 +900,9 @@ function GalleryApp() {
               <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.75)]">
                 {selectedCategory}
               </h2>
-              {(selectedCategory === 'sermabu' || selectedCategory === 'trade') && (
+              {selectedCategory === 'trade' && (
                 <p className="text-xs font-bold text-[#f3ffd8] tracking-wide drop-shadow-[0_1px_4px_rgba(0,0,0,0.7)]">
-                  {selectedCategory === 'sermabu'
-                    ? 'serba lima ribu'
-                    : 'available untuk trade'}
+                  available untuk trade
                 </p>
               )}
             </div>
