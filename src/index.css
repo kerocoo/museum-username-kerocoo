@@ -184,10 +184,201 @@
   animation: twinkleColorSlow 4.8s ease-in-out infinite;
 }
 
+@keyframes frameSpinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes frameSpinReverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes frameTwinkle {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.22);
+  }
+}
+
+@keyframes frameFloat {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-2.5px) rotate(2deg);
+  }
+}
+
+@keyframes frameWiggle {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-3.5deg);
+  }
+  75% {
+    transform: rotate(3.5deg);
+  }
+}
+
+@keyframes frameAuraPink {
+  0%,
+  100% {
+    opacity: 0.88;
+    filter: drop-shadow(0 0 4px rgba(244, 114, 182, 0.6));
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 12px rgba(251, 113, 133, 0.95));
+  }
+}
+
+@keyframes frameAuraWarm {
+  0%,
+  100% {
+    opacity: 0.88;
+    filter: drop-shadow(0 0 3px rgba(253, 224, 71, 0.45));
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 8px rgba(190, 242, 100, 0.8));
+  }
+}
+
+@keyframes frameAuraSky {
+  0%,
+  100% {
+    opacity: 0.88;
+    filter: drop-shadow(0 0 3px rgba(56, 189, 248, 0.5));
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 9px rgba(125, 211, 252, 0.9));
+  }
+}
+
+@keyframes framePulseSoft {
+  0%,
+  100% {
+    transform: scale(0.96);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+.avatar-spin-slow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: frameSpinSlow 14s linear infinite;
+}
+
+.avatar-spin-reverse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: frameSpinReverse 20s linear infinite;
+}
+
+.avatar-orbit-fast {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: frameSpinSlow 7.5s linear infinite;
+}
+
+.avatar-orbit-viewbox {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: frameSpinSlow 7.5s linear infinite;
+}
+
+.avatar-orbit-viewbox-slow {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: frameSpinSlow 16s linear infinite;
+}
+
+.avatar-orbit-viewbox-rev {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: frameSpinReverse 22s linear infinite;
+}
+
+.avatar-pulse-soft {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: framePulseSoft 2.8s ease-in-out infinite;
+}
+
+.avatar-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: frameTwinkle 1.8s ease-in-out infinite;
+}
+
+.avatar-twinkle-delay {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: frameTwinkle 2.1s ease-in-out 0.65s infinite;
+}
+
+.avatar-float {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: frameFloat 2.8s ease-in-out infinite;
+}
+
+.avatar-wiggle {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: frameWiggle 3.2s ease-in-out infinite;
+}
+
+.avatar-aura-pink {
+  animation: frameAuraPink 2.4s ease-in-out infinite;
+}
+
+.avatar-aura-warm {
+  animation: frameAuraWarm 3s ease-in-out infinite;
+}
+
+.avatar-aura-sky {
+  animation: frameAuraSky 2.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .glass-pill-shining,
   .glass-pill-shining::after,
-  .text-twinkle-slow {
+  .text-twinkle-slow,
+  .avatar-spin-slow,
+  .avatar-spin-reverse,
+  .avatar-orbit-fast,
+  .avatar-orbit-viewbox,
+  .avatar-orbit-viewbox-slow,
+  .avatar-orbit-viewbox-rev,
+  .avatar-pulse-soft,
+  .avatar-twinkle,
+  .avatar-twinkle-delay,
+  .avatar-float,
+  .avatar-wiggle,
+  .avatar-aura-pink,
+  .avatar-aura-warm,
+  .avatar-aura-sky {
     animation: none;
   }
   .glass-pill-shining {

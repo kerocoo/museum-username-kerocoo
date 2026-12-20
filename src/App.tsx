@@ -77,6 +77,14 @@ import {
   type BuyerTelegramProfile,
   initTelegramWebApp,
 } from './utils/telegram';
+import {
+  type BuyerProfileStyle,
+  DEFAULT_BUYER_PROFILE_STYLE,
+  loadBuyerProfileStyle,
+  resolveBuyerDisplayName,
+  saveBuyerProfileStyle,
+} from './utils/buyerProfileStyle';
+import { CustomNameFrame, EmbroideredAvatar } from './components/FramedBuyerIdentity';
 
 type ScreenView =
   | 'welcome'
@@ -115,6 +123,27 @@ function GalleryApp() {
   const [tgProfile, setTgProfile] = useState<BuyerTelegramProfile | null>(() =>
     initTelegramWebApp()
   );
+  const [profileStyle, setProfileStyle] = useState<BuyerProfileStyle>(() => {
+    const initial = initTelegramWebApp();
+    return initial
+      ? loadBuyerProfileStyle(initial.handleKey)
+      : DEFAULT_BUYER_PROFILE_STYLE;
+  });
+
+  useEffect(() => {
+    if (tgProfile?.handleKey) {
+      setProfileStyle(loadBuyerProfileStyle(tgProfile.handleKey));
+    } else {
+      setProfileStyle(DEFAULT_BUYER_PROFILE_STYLE);
+    }
+  }, [tgProfile?.handleKey]);
+
+  const handleUpdateProfileStyle = (nextStyle: BuyerProfileStyle) => {
+    setProfileStyle(nextStyle);
+    if (tgProfile?.handleKey) {
+      saveBuyerProfileStyle(tgProfile.handleKey, nextStyle);
+    }
+  };
 
   // Firebase state
   const [user, setUser] = useState<User | null>(null);
@@ -518,31 +547,33 @@ function GalleryApp() {
         </div>
 
         <div className="flex items-center gap-2">
-          {tgProfile && view !== 'loyalty' && (
-            <button
-              type="button"
-              onClick={() => setView('loyalty')}
-              title={`Profil ${tgProfile.displayName} (${tgProfile.username}) — buka loyalty & mesin capit`}
-              className="inline-flex items-center gap-1.5 min-h-[40px] pl-1.5 pr-3 rounded-full bg-black/30 hover:bg-black/50 backdrop-blur-md border border-white/30 text-white text-xs font-semibold transition-colors cursor-pointer max-w-[175px]"
-            >
-              {tgProfile.photoUrl ? (
-                <img
-                  src={tgProfile.photoUrl}
-                  alt={tgProfile.displayName}
-                  referrerPolicy="no-referrer"
-                  className="w-7 h-7 rounded-full object-cover border border-white/60 shrink-0"
+          {tgProfile && view !== 'loyalty' && (() => {
+            const styledName = resolveBuyerDisplayName(
+              tgProfile.displayName,
+              profileStyle
+            );
+            return (
+              <button
+                type="button"
+                onClick={() => setView('loyalty')}
+                title={`Profil ${styledName} (${tgProfile.username}) — buka loyalty & mesin capit`}
+                className="inline-flex items-center gap-1.5 min-h-[42px] pl-1 pr-1.5 py-0.5 rounded-full bg-black/30 hover:bg-black/50 backdrop-blur-md border border-white/30 text-white text-xs font-semibold transition-colors cursor-pointer max-w-[215px]"
+              >
+                <EmbroideredAvatar
+                  photoUrl={tgProfile.photoUrl}
+                  label={styledName}
+                  frame={profileStyle.avatarFrame}
+                  size="xs"
                 />
-              ) : (
-                <span className="w-7 h-7 rounded-full bg-[#7aa442] border border-white/50 flex items-center justify-center text-[11px] font-bold shrink-0">
-                  {(tgProfile.displayName || tgProfile.username)
-                    .replace(/^@/, '')
-                    .slice(0, 1)
-                    .toUpperCase()}
-                </span>
-              )}
-              <span className="truncate">{tgProfile.displayName}</span>
-            </button>
-          )}
+                <CustomNameFrame
+                  name={styledName}
+                  style={profileStyle}
+                  compact
+                  className="max-w-[140px]"
+                />
+              </button>
+            );
+          })()}
           <div ref={soundMenuRef}>
             <button
               type="button"
@@ -1246,6 +1277,8 @@ function GalleryApp() {
         {view === 'loyalty' && (
           <LoyaltyCardView
             tgProfile={tgProfile}
+            profileStyle={profileStyle}
+            onUpdateProfileStyle={handleUpdateProfileStyle}
             onUpdateManualProfile={setTgProfile}
             ownerTelegramUrl={storeConfig.telegramAccountUrl}
           />

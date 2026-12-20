@@ -12,6 +12,7 @@ import {
   Coins,
   ExternalLink,
   Gift,
+  Pencil,
   Sparkles,
   Stamp,
   UserCheck,
@@ -32,11 +33,19 @@ import {
   normalizeBuyerHandle,
   saveManualBuyerHandle,
 } from '../utils/telegram';
+import {
+  type BuyerProfileStyle,
+  resolveBuyerDisplayName,
+} from '../utils/buyerProfileStyle';
 import { ClawMachineGame } from './ClawMachineGame';
 import { PlushieToySvg } from './PlushieToySvg';
+import { CustomNameFrame, EmbroideredAvatar } from './FramedBuyerIdentity';
+import { EditBuyerProfileModal } from './EditBuyerProfileModal';
 
 interface LoyaltyCardViewProps {
   tgProfile: BuyerTelegramProfile | null;
+  profileStyle: BuyerProfileStyle;
+  onUpdateProfileStyle: (style: BuyerProfileStyle) => void;
   onUpdateManualProfile: (profile: BuyerTelegramProfile | null) => void;
   ownerTelegramUrl: string;
 }
@@ -72,6 +81,8 @@ function formatWinDate(val: unknown): string {
 
 export function LoyaltyCardView({
   tgProfile,
+  profileStyle,
+  onUpdateProfileStyle,
   onUpdateManualProfile,
   ownerTelegramUrl,
 }: LoyaltyCardViewProps) {
@@ -79,6 +90,7 @@ export function LoyaltyCardView({
     tgProfile && !tgProfile.isTelegram ? tgProfile.username : ''
   );
   const [manualError, setManualError] = useState<string | null>(null);
+  const [editModalOpen, setEditModalOpen] = useState(false);
   const [card, setCard] = useState<LoyaltyCard | null>(null);
   const [loadingCard, setLoadingCard] = useState(false);
   const [wins, setWins] = useState<ClawWin[]>([]);
@@ -208,10 +220,9 @@ export function LoyaltyCardView({
   const totalStamps = card?.totalStamps ?? 0;
   const stampsRemaining = STAMPS_PER_COIN - currentStamps;
 
-  const activeInitial = (tgProfile?.displayName || tgProfile?.username || '?')
-    .replace(/^@/, '')
-    .slice(0, 1)
-    .toUpperCase();
+  const styledDisplayName = tgProfile
+    ? resolveBuyerDisplayName(tgProfile.displayName, profileStyle)
+    : '';
 
   return (
     <section className="flex flex-col items-center py-4 sm:py-6 space-y-6 max-w-4xl mx-auto w-full pb-12">
@@ -237,24 +248,16 @@ export function LoyaltyCardView({
         {tgProfile ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3.5 min-w-0">
-              {tgProfile.photoUrl ? (
-                <img
-                  src={tgProfile.photoUrl}
-                  alt={tgProfile.displayName}
-                  referrerPolicy="no-referrer"
-                  className="w-12 h-12 rounded-full object-cover border-2 border-[#d8ff9f] shadow-md shrink-0"
-                />
-              ) : (
-                <div className="w-12 h-12 rounded-full bg-[#7aa442] border-2 border-[#eaffc8] flex items-center justify-center text-white font-display-serif text-xl font-bold shadow-md shrink-0">
-                  {activeInitial}
-                </div>
-              )}
+              <EmbroideredAvatar
+                photoUrl={tgProfile.photoUrl}
+                label={styledDisplayName}
+                frame={profileStyle.avatarFrame}
+                size="md"
+              />
 
-              <div className="min-w-0">
+              <div className="min-w-0 space-y-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <p className="font-bold text-white text-base truncate">
-                    {tgProfile.displayName}
-                  </p>
+                  <CustomNameFrame name={styledDisplayName} style={profileStyle} />
                   {tgProfile.isTelegram && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#7aa442] border border-white/35 text-[10px] font-bold text-white">
                       <UserCheck className="w-3 h-3" />
@@ -268,15 +271,25 @@ export function LoyaltyCardView({
               </div>
             </div>
 
-            {!tgProfile.isTelegram && (
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={handleClearManual}
-                className="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold text-white cursor-pointer"
+                onClick={() => setEditModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#7aa442] hover:bg-[#89b54e] border border-white/35 text-xs font-bold text-white shadow-sm cursor-pointer transition-colors"
               >
-                Ganti Akun
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Edit Profil</span>
               </button>
-            )}
+              {!tgProfile.isTelegram && (
+                <button
+                  type="button"
+                  onClick={handleClearManual}
+                  className="px-3 py-2 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold text-white cursor-pointer"
+                >
+                  Ganti Akun
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <form onSubmit={handleManualSubmit} className="space-y-3">
@@ -483,6 +496,16 @@ export function LoyaltyCardView({
             />
           </div>
         </div>
+      )}
+
+      {tgProfile && (
+        <EditBuyerProfileModal
+          open={editModalOpen}
+          tgProfile={tgProfile}
+          currentStyle={profileStyle}
+          onSave={onUpdateProfileStyle}
+          onClose={() => setEditModalOpen(false)}
+        />
       )}
     </section>
   );
