@@ -212,41 +212,43 @@ export function UsernameDetailModal({
               </div>
             )}
 
-            {!isSold && (
-              <div className="pt-1">
-                <p className="uppercase tracking-wide text-sm font-extrabold text-white">
-                  HARGA:
+            <div className="pt-1">
+              <p className="uppercase tracking-wide text-sm font-extrabold text-white">
+                HARGA:
+              </p>
+              {isSold ? (
+                <p className="text-lg sm:text-xl font-extrabold italic tracking-wide text-[#fff7d1] mt-0.5">
+                  unknown price
                 </p>
-                {isBooked ? (
-                  <div className="mt-0.5">
-                    <p className="text-lg sm:text-xl font-extrabold italic tracking-wide text-[#fff7d1]">
-                      Harga tidak ditampilkan
+              ) : isBooked ? (
+                <div className="mt-0.5">
+                  <p className="text-lg sm:text-xl font-extrabold italic tracking-wide text-[#fff7d1]">
+                    Harga tidak ditampilkan
+                  </p>
+                  <p className="text-xs font-medium text-white/90 mt-0.5">
+                    Nominal harga disembunyikan karena username sedang dibooked.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <p
+                    className={`text-xl sm:text-2xl font-extrabold text-white ${
+                      isAskOwner
+                        ? 'italic tracking-wide text-[#f7ffe6]'
+                        : 'font-mono-num'
+                    }`}
+                  >
+                    {formatUsernamePrice(item)}
+                  </p>
+                  {isAskOwner && !isNotForSaleOnly && (
+                    <p className="text-xs font-medium text-white mt-0.5">
+                      Hubungi owner lewat bot atau personal chat untuk
+                      menanyakan harga.
                     </p>
-                    <p className="text-xs font-medium text-white/90 mt-0.5">
-                      Nominal harga disembunyikan karena username sedang dibooked.
-                    </p>
-                  </div>
-                ) : (
-                  <>
-                    <p
-                      className={`text-xl sm:text-2xl font-extrabold text-white ${
-                        isAskOwner
-                          ? 'italic tracking-wide text-[#f7ffe6]'
-                          : 'font-mono-num'
-                      }`}
-                    >
-                      {formatUsernamePrice(item)}
-                    </p>
-                    {isAskOwner && !isNotForSaleOnly && (
-                      <p className="text-xs font-medium text-white mt-0.5">
-                        Hubungi owner lewat bot atau personal chat untuk
-                        menanyakan harga.
-                      </p>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
+                  )}
+                </>
+              )}
+            </div>
 
             {hasValidPhoto && (
               <div className="pt-1.5">

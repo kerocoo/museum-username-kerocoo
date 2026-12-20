@@ -124,6 +124,99 @@ export const MAX_REFERENCE_PHOTO_LEN = 250_000;
 export const MAX_PRICE = 1_000_000_000;
 export const OWNER_EMAIL = 'meicyagsaputri@gmail.com';
 
+export const STAMPS_PER_COIN = 7;
+export const MIN_STAMP_PURCHASE_RP = 20_000;
+export const MAX_LOYALTY_NOTE_LEN = 160;
+export const MAX_DISPLAY_NAME_LEN = 80;
+
+export type ClawToyKind =
+  | 'bear'
+  | 'heart'
+  | 'bunny'
+  | 'cat'
+  | 'frog'
+  | 'gift'
+  | 'star'
+  | 'capsule';
+
+export interface ClawPrizeDefinition {
+  id: string;
+  label: string;
+  toyKind: ClawToyKind;
+  toyLabel: string;
+  weight: number;
+}
+
+export const CLAW_PRIZES: readonly ClawPrizeDefinition[] = [
+  { id: 'teddy', label: '🧸', toyKind: 'bear', toyLabel: 'Teddy Cozy', weight: 10 },
+  { id: 'heart', label: '💝', toyKind: 'heart', toyLabel: 'Plushie Hati', weight: 10 },
+  {
+    id: 'random_tamping',
+    label: '@ random tamping',
+    toyKind: 'bunny',
+    toyLabel: 'Bunny Cream',
+    weight: 8,
+  },
+  {
+    id: 'random_sop',
+    label: '@ random sop',
+    toyKind: 'cat',
+    toyLabel: 'Neko Peach',
+    weight: 8,
+  },
+  {
+    id: 'random_tamdal',
+    label: '@ random tamdal',
+    toyKind: 'frog',
+    toyLabel: 'Kerocoo Frog',
+    weight: 8,
+  },
+  { id: 'noktel', label: 'noktel', toyKind: 'capsule', toyLabel: 'Kapsul Mint', weight: 6 },
+  { id: 'sub_ma', label: '100 sub ma', toyKind: 'star', toyLabel: 'Bintang Pastel', weight: 6 },
+  { id: 'qr_deco', label: 'qr deco custom', toyKind: 'gift', toyLabel: 'Kotak Pita', weight: 7 },
+  { id: 'v5', label: 'voucher 5%', toyKind: 'capsule', toyLabel: 'Kapsul Vanilla', weight: 12 },
+  { id: 'v8', label: 'voucher 8%', toyKind: 'bear', toyLabel: 'Teddy Mocha', weight: 10 },
+  { id: 'v10', label: 'voucher 10%', toyKind: 'heart', toyLabel: 'Plushie Berry', weight: 8 },
+  { id: 'v12', label: 'voucher 12%', toyKind: 'bunny', toyLabel: 'Bunny Matcha', weight: 4 },
+  { id: 'v15', label: 'voucher 15%', toyKind: 'star', toyLabel: 'Bintang Emas', weight: 3 },
+] as const;
+
+export const CLAW_PRIZE_LABELS = CLAW_PRIZES.map((p) => p.label);
+
+export function formatClawPrizeLabelForBuyer(label: string): string {
+  return label.replace(/\s*\(yang under 10k\)\s*/gi, '').trim();
+}
+
+export type ClawClaimStatus = 'unclaimed' | 'claimed';
+
+export interface LoyaltyCard {
+  id: string; // normalized lowercase handleKey without '@'
+  handleKey: string;
+  buyerUsername: string; // prefixed with '@'
+  displayName?: string;
+  stamps: number; // 0..6
+  totalStamps: number;
+  coins: number;
+  totalWins: number;
+  lastPurchaseAmount?: number;
+  lastPurchaseNote?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ClawWin {
+  id: string;
+  handleKey: string;
+  buyerUsername: string;
+  displayName?: string;
+  toyKind: ClawToyKind;
+  prizeLabel: string;
+  claimCode: string;
+  claimStatus: ClawClaimStatus;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface UsernameItem {
   id: string;
   username: string;

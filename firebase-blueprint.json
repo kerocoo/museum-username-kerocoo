@@ -250,6 +250,159 @@
         "email",
         "createdAt"
       ]
+    },
+    "LoyaltyCard": {
+      "title": "LoyaltyCard",
+      "description": "Buyer loyalty stamp card and claw machine coin balance keyed by lowercase Telegram handle without @.",
+      "type": "object",
+      "properties": {
+        "handleKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63,
+          "pattern": "^[a-z0-9_]{1,63}$"
+        },
+        "buyerUsername": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^@[a-zA-Z0-9_]{1,63}$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "stamps": {
+          "type": "integer",
+          "description": "Current stamps progress toward the next coin (0 to 6)"
+        },
+        "totalStamps": {
+          "type": "integer",
+          "description": "Lifetime earned stamps from purchases >= Rp 20.000"
+        },
+        "coins": {
+          "type": "integer",
+          "description": "Available claw machine coins (1 coin earned every 7 stamps)"
+        },
+        "totalWins": {
+          "type": "integer",
+          "description": "Total number of claw machine prizes won"
+        },
+        "lastPurchaseAmount": {
+          "type": "number",
+          "description": "Most recent qualifying purchase amount in IDR"
+        },
+        "lastPurchaseNote": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "handleKey",
+        "buyerUsername",
+        "stamps",
+        "totalStamps",
+        "coins",
+        "totalWins",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClawWin": {
+      "title": "ClawWin",
+      "description": "Recorded prize win from the cute claw machine game redeemable via Telegram owner.",
+      "type": "object",
+      "properties": {
+        "handleKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63,
+          "pattern": "^[a-z0-9_]{1,63}$"
+        },
+        "buyerUsername": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^@[a-zA-Z0-9_]{1,63}$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "toyKind": {
+          "type": "string",
+          "enum": [
+            "bear",
+            "heart",
+            "bunny",
+            "cat",
+            "frog",
+            "gift",
+            "star",
+            "capsule"
+          ]
+        },
+        "prizeLabel": {
+          "type": "string",
+          "enum": [
+            "🧸",
+            "💝",
+            "@ random tamping",
+            "@ random sop",
+            "@ random tamdal",
+            "@ random tamping (yang under 10k)",
+            "@ random sop (yang under 10k)",
+            "@ random tamdal (yang under 10k)",
+            "noktel",
+            "100 sub ma",
+            "qr deco custom",
+            "voucher 5%",
+            "voucher 8%",
+            "voucher 10%",
+            "voucher 12%",
+            "voucher 15%"
+          ]
+        },
+        "claimCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "claimStatus": {
+          "type": "string",
+          "enum": [
+            "unclaimed",
+            "claimed"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "handleKey",
+        "buyerUsername",
+        "toyKind",
+        "prizeLabel",
+        "claimCode",
+        "claimStatus",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -276,6 +429,18 @@
         "$ref": "#/entities/AdminUser"
       },
       "description": "Private RBAC directory of authorized admin UIDs."
+    },
+    "/loyaltyCards/{handleKey}": {
+      "schema": {
+        "$ref": "#/entities/LoyaltyCard"
+      },
+      "description": "Buyer loyalty stamp cards; stamps/coins awarded by verified admins, coin decrement allowed strictly by 1 atomically when playing the claw machine."
+    },
+    "/clawWins/{winId}": {
+      "schema": {
+        "$ref": "#/entities/ClawWin"
+      },
+      "description": "Claw machine prize wins created atomically with a 1-coin deduction on loyaltyCards; claim status managed only by verified admins."
     }
   }
 }

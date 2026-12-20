@@ -13,6 +13,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  Gift,
   Minus,
   Music,
   Plus,
@@ -69,7 +70,13 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { AdminCallingCard } from './components/AdminCallingCard';
 import { UsernameDetailModal } from './components/UsernameDetailModal';
 import { OwnerPanel } from './components/OwnerPanel';
+import { CheckPriceView } from './components/CheckPriceView';
+import { LoyaltyCardView } from './components/LoyaltyCardView';
 import { isSafeImageUrl } from './utils/imageCompress';
+import {
+  type BuyerTelegramProfile,
+  initTelegramWebApp,
+} from './utils/telegram';
 
 type ScreenView =
   | 'welcome'
@@ -77,6 +84,8 @@ type ScreenView =
   | 'categories'
   | 'usernames'
   | 'sold'
+  | 'check-price'
+  | 'loyalty'
   | 'admins'
   | 'how-to-order'
   | 'owner';
@@ -103,6 +112,9 @@ function GalleryApp() {
     null
   );
   const [secretTapCount, setSecretTapCount] = useState(0);
+  const [tgProfile, setTgProfile] = useState<BuyerTelegramProfile | null>(() =>
+    initTelegramWebApp()
+  );
 
   // Firebase state
   const [user, setUser] = useState<User | null>(null);
@@ -202,6 +214,10 @@ function GalleryApp() {
 
   useEffect(() => {
     testConnection();
+    const detected = initTelegramWebApp();
+    if (detected) {
+      setTgProfile(detected);
+    }
     const handleHashChange = () => {
       if (
         window.location.hash === '#owner' ||
@@ -374,6 +390,7 @@ function GalleryApp() {
     const counts: Record<string, number> = {};
     for (const c of USERNAME_CATEGORIES) counts[c] = 0;
     for (const u of usernames) {
+      if (u.status === 'sold') continue;
       counts[u.category] = (counts[u.category] || 0) + 1;
     }
     return counts;
@@ -386,8 +403,9 @@ function GalleryApp() {
 
   const activeCategoryItems = useMemo(() => {
     const filtered = usernames.filter((u) => {
+      if (u.status === 'sold') return false;
       if (selectedCategory === 'trade') {
-        if (!u.availableForTrade || u.status === 'sold') return false;
+        if (!u.availableForTrade) return false;
       } else if (u.category !== selectedCategory) {
         return false;
       }
@@ -454,6 +472,8 @@ function GalleryApp() {
     else if (
       view === 'categories' ||
       view === 'sold' ||
+      view === 'check-price' ||
+      view === 'loyalty' ||
       view === 'admins' ||
       view === 'how-to-order'
     )
@@ -498,6 +518,31 @@ function GalleryApp() {
         </div>
 
         <div className="flex items-center gap-2">
+          {tgProfile && view !== 'loyalty' && (
+            <button
+              type="button"
+              onClick={() => setView('loyalty')}
+              title={`Profil ${tgProfile.displayName} (${tgProfile.username}) — buka loyalty & mesin capit`}
+              className="inline-flex items-center gap-1.5 min-h-[40px] pl-1.5 pr-3 rounded-full bg-black/30 hover:bg-black/50 backdrop-blur-md border border-white/30 text-white text-xs font-semibold transition-colors cursor-pointer max-w-[175px]"
+            >
+              {tgProfile.photoUrl ? (
+                <img
+                  src={tgProfile.photoUrl}
+                  alt={tgProfile.displayName}
+                  referrerPolicy="no-referrer"
+                  className="w-7 h-7 rounded-full object-cover border border-white/60 shrink-0"
+                />
+              ) : (
+                <span className="w-7 h-7 rounded-full bg-[#7aa442] border border-white/50 flex items-center justify-center text-[11px] font-bold shrink-0">
+                  {(tgProfile.displayName || tgProfile.username)
+                    .replace(/^@/, '')
+                    .slice(0, 1)
+                    .toUpperCase()}
+                </span>
+              )}
+              <span className="truncate">{tgProfile.displayName}</span>
+            </button>
+          )}
           <div ref={soundMenuRef}>
             <button
               type="button"
@@ -791,6 +836,24 @@ function GalleryApp() {
 
               <button
                 type="button"
+                onClick={() => setView('check-price')}
+                className="glass-pill w-full min-h-[56px] rounded-full text-lg sm:text-xl font-semibold text-white flex items-center justify-center gap-2 transition-transform active:scale-[0.98] cursor-pointer"
+              >
+                <Search className="w-4 h-4 opacity-95" />
+                <span>cek price</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setView('loyalty')}
+                className="glass-pill w-full min-h-[56px] rounded-full text-lg sm:text-xl font-semibold text-white flex items-center justify-center gap-2 transition-transform active:scale-[0.98] cursor-pointer"
+              >
+                <Gift className="w-4 h-4 text-[#fef08a]" />
+                <span>loyalty &amp; capit</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleOpenSoldList}
                 className="glass-pill w-full min-h-[56px] rounded-full text-lg sm:text-xl font-semibold text-white transition-transform active:scale-[0.98] cursor-pointer"
               >
@@ -845,16 +908,26 @@ function GalleryApp() {
         {/* VIEW 3: PILIH JENIS USERNAME */}
         {view === 'categories' && (
           <section className="flex flex-col items-center justify-center text-center py-6 sm:py-10 space-y-8 max-w-4xl mx-auto w-full">
-            <h2
-              className="text-2xl sm:text-4xl font-extrabold uppercase tracking-tight text-white"
-              style={{
-                WebkitTextStroke: '2px #2c4a12',
-                paintOrder: 'stroke fill',
-                textShadow: '0 6px 22px rgba(0,0,0,0.48)',
-              }}
-            >
-              PILIH JENIS USERNAME
-            </h2>
+            <div className="space-y-3">
+              <h2
+                className="text-2xl sm:text-4xl font-extrabold uppercase tracking-tight text-white"
+                style={{
+                  WebkitTextStroke: '2px #2c4a12',
+                  paintOrder: 'stroke fill',
+                  textShadow: '0 6px 22px rgba(0,0,0,0.48)',
+                }}
+              >
+                PILIH JENIS USERNAME
+              </h2>
+              <button
+                type="button"
+                onClick={() => setView('check-price')}
+                className="glass-pill inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs sm:text-sm font-bold text-[#f7ffe8] transition-transform active:scale-95 cursor-pointer"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>Cek Price / Cari Langsung @username</span>
+              </button>
+            </div>
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5 w-full">
               {USERNAME_CATEGORIES.map((category) => {
@@ -1158,6 +1231,24 @@ function GalleryApp() {
               </div>
             )}
           </section>
+        )}
+
+        {/* VIEW 4C: CEK PRICE (BUYER BATCH SEARCH) */}
+        {view === 'check-price' && (
+          <CheckPriceView
+            usernames={usernames}
+            loading={loadingUsernames}
+            onSelectUsername={setSelectedUsername}
+          />
+        )}
+
+        {/* VIEW 4D: LOYALTY CARD & CLAW MACHINE */}
+        {view === 'loyalty' && (
+          <LoyaltyCardView
+            tgProfile={tgProfile}
+            onUpdateManualProfile={setTgProfile}
+            ownerTelegramUrl={storeConfig.telegramAccountUrl}
+          />
         )}
 
         {/* VIEW 5: LIST ADMIN */}

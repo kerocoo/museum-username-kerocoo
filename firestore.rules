@@ -184,6 +184,103 @@ service cloud.firestore {
       data.createdAt is timestamp;
     }
 
+    function isValidHandleKey(key) {
+      return key is string && key.size() >= 1 && key.size() <= 63 && key.matches('^[a-z0-9_]{1,63}$');
+    }
+
+    function isValidClawToyKind(kind) {
+      return kind in ['bear', 'heart', 'bunny', 'cat', 'frog', 'gift', 'star', 'capsule'];
+    }
+
+    function isValidClawPrizeLabel(label) {
+      return label in [
+        '🧸',
+        '💝',
+        '@ random tamping',
+        '@ random sop',
+        '@ random tamdal',
+        '@ random tamping (yang under 10k)',
+        '@ random sop (yang under 10k)',
+        '@ random tamdal (yang under 10k)',
+        'noktel',
+        '100 sub ma',
+        'qr deco custom',
+        'voucher 5%',
+        'voucher 8%',
+        'voucher 10%',
+        'voucher 12%',
+        'voucher 15%'
+      ];
+    }
+
+    function isValidLoyaltyCard(data) {
+      return data.keys().hasAll([
+        'handleKey',
+        'buyerUsername',
+        'stamps',
+        'totalStamps',
+        'coins',
+        'totalWins',
+        'createdAt',
+        'updatedAt'
+      ]) && data.keys().hasOnly([
+        'handleKey',
+        'buyerUsername',
+        'displayName',
+        'stamps',
+        'totalStamps',
+        'coins',
+        'totalWins',
+        'lastPurchaseAmount',
+        'lastPurchaseNote',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidHandleKey(data.handleKey) &&
+      data.buyerUsername is string && data.buyerUsername.size() >= 2 && data.buyerUsername.size() <= 64 && data.buyerUsername.matches('^@[a-zA-Z0-9_]{1,63}$') &&
+      (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80)) &&
+      data.stamps is int && data.stamps >= 0 && data.stamps <= 6 &&
+      data.totalStamps is int && data.totalStamps >= 0 && data.totalStamps <= 100000 &&
+      data.coins is int && data.coins >= 0 && data.coins <= 100000 &&
+      data.totalWins is int && data.totalWins >= 0 && data.totalWins <= 100000 &&
+      (!('lastPurchaseAmount' in data) || ((data.lastPurchaseAmount is int || data.lastPurchaseAmount is float) && data.lastPurchaseAmount >= 0 && data.lastPurchaseAmount <= 1000000000)) &&
+      (!('lastPurchaseNote' in data) || (data.lastPurchaseNote is string && data.lastPurchaseNote.size() <= 160)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidClawWin(data) {
+      return data.keys().hasAll([
+        'handleKey',
+        'buyerUsername',
+        'toyKind',
+        'prizeLabel',
+        'claimCode',
+        'claimStatus',
+        'createdAt',
+        'updatedAt'
+      ]) && data.keys().hasOnly([
+        'handleKey',
+        'buyerUsername',
+        'displayName',
+        'toyKind',
+        'prizeLabel',
+        'claimCode',
+        'claimStatus',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidHandleKey(data.handleKey) &&
+      data.buyerUsername is string && data.buyerUsername.size() >= 2 && data.buyerUsername.size() <= 64 && data.buyerUsername.matches('^@[a-zA-Z0-9_]{1,63}$') &&
+      (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80)) &&
+      data.toyKind is string && isValidClawToyKind(data.toyKind) &&
+      data.prizeLabel is string && isValidClawPrizeLabel(data.prizeLabel) &&
+      data.claimCode is string && data.claimCode.size() >= 4 && data.claimCode.size() <= 24 && data.claimCode.matches('^[A-Z0-9\\-]+$') &&
+      data.claimStatus is string && data.claimStatus in ['unclaimed', 'claimed'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     // Connection test endpoint (read-only single doc)
     match /test/{docId} {
       allow get: if docId == 'connection';
@@ -296,6 +393,92 @@ service cloud.firestore {
         incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isBootstrappedOwner() && isValidId(adminUid);
+    }
+
+    // Buyer loyalty stamp cards (Telegram Mini App)
+    // Get allowed per handleKey so buyers can check their own card; list restricted to admins.
+    // Stamps and coins can only be granted by verified admins; buyers can only decrement coins by 1 atomically with a claw play.
+    match /loyaltyCards/{handleKey} {
+      allow get: if isValidHandleKey(handleKey);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidHandleKey(handleKey) &&
+        isValidLoyaltyCard(incoming()) &&
+        incoming().handleKey == handleKey &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidHandleKey(handleKey) &&
+        isValidLoyaltyCard(incoming()) &&
+        incoming().handleKey == handleKey &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'buyerUsername',
+              'displayName',
+              'stamps',
+              'totalStamps',
+              'coins',
+              'totalWins',
+              'lastPurchaseAmount',
+              'lastPurchaseNote',
+              'updatedAt'
+            ])
+          ) || (
+            existing().coins >= 1 &&
+            incoming().coins == existing().coins - 1 &&
+            incoming().totalWins == existing().totalWins + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'coins',
+              'totalWins',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidHandleKey(handleKey);
+    }
+
+    // Claw machine prize wins
+    // Creation requires an atomic 1-coin deduction on the matching loyaltyCards doc.
+    // Claim status updates and deletions are restricted to verified admins.
+    match /clawWins/{winId} {
+      allow get: if isValidId(winId);
+      allow list: if isAdmin() ||
+        (request.query.limit != null && request.query.limit <= 50);
+
+      allow create: if isValidId(winId) &&
+        isValidClawWin(incoming()) &&
+        incoming().claimStatus == 'unclaimed' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/loyaltyCards/$(incoming().handleKey)) &&
+        get(/databases/$(database)/documents/loyaltyCards/$(incoming().handleKey)).data.coins >= 1 &&
+        getAfter(/databases/$(database)/documents/loyaltyCards/$(incoming().handleKey)).data.coins ==
+          get(/databases/$(database)/documents/loyaltyCards/$(incoming().handleKey)).data.coins - 1 &&
+        getAfter(/databases/$(database)/documents/loyaltyCards/$(incoming().handleKey)).data.totalWins ==
+          get(/databases/$(database)/documents/loyaltyCards/$(incoming().handleKey)).data.totalWins + 1;
+
+      allow update: if isAdmin() &&
+        isValidId(winId) &&
+        isValidClawWin(incoming()) &&
+        incoming().handleKey == existing().handleKey &&
+        incoming().buyerUsername == existing().buyerUsername &&
+        incoming().toyKind == existing().toyKind &&
+        incoming().prizeLabel == existing().prizeLabel &&
+        incoming().claimCode == existing().claimCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'claimStatus',
+          'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(winId);
     }
   }
 }
