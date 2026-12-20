@@ -16,6 +16,7 @@ import {
   Gift,
   Minus,
   Music,
+  Pencil,
   Plus,
   Search,
   Settings,
@@ -85,6 +86,7 @@ import {
   saveBuyerProfileStyle,
 } from './utils/buyerProfileStyle';
 import { CustomNameFrame, EmbroideredAvatar } from './components/FramedBuyerIdentity';
+import { EditBuyerProfileModal } from './components/EditBuyerProfileModal';
 
 type ScreenView =
   | 'welcome'
@@ -123,26 +125,19 @@ function GalleryApp() {
   const [tgProfile, setTgProfile] = useState<BuyerTelegramProfile | null>(() =>
     initTelegramWebApp()
   );
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [profileStyle, setProfileStyle] = useState<BuyerProfileStyle>(() => {
     const initial = initTelegramWebApp();
-    return initial
-      ? loadBuyerProfileStyle(initial.handleKey)
-      : DEFAULT_BUYER_PROFILE_STYLE;
+    return loadBuyerProfileStyle(initial?.handleKey || 'guest');
   });
 
   useEffect(() => {
-    if (tgProfile?.handleKey) {
-      setProfileStyle(loadBuyerProfileStyle(tgProfile.handleKey));
-    } else {
-      setProfileStyle(DEFAULT_BUYER_PROFILE_STYLE);
-    }
+    setProfileStyle(loadBuyerProfileStyle(tgProfile?.handleKey || 'guest'));
   }, [tgProfile?.handleKey]);
 
   const handleUpdateProfileStyle = (nextStyle: BuyerProfileStyle) => {
     setProfileStyle(nextStyle);
-    if (tgProfile?.handleKey) {
-      saveBuyerProfileStyle(tgProfile.handleKey, nextStyle);
-    }
+    saveBuyerProfileStyle(tgProfile?.handleKey || 'guest', nextStyle);
   };
 
   // Firebase state
@@ -243,20 +238,34 @@ function GalleryApp() {
 
   useEffect(() => {
     testConnection();
-    const detected = initTelegramWebApp();
-    if (detected) {
-      setTgProfile(detected);
-    }
+    const syncTelegramProfile = () => {
+      const detected = initTelegramWebApp();
+      if (detected) {
+        setTgProfile((prev) => {
+          if (prev?.isTelegram && !detected.isTelegram) return prev;
+          return detected;
+        });
+      }
+    };
+    syncTelegramProfile();
+    const retryShort = window.setTimeout(syncTelegramProfile, 300);
+    const retryLate = window.setTimeout(syncTelegramProfile, 1000);
     const handleHashChange = () => {
       if (
         window.location.hash === '#owner' ||
         window.location.search.includes('owner')
       ) {
         setView('owner');
+      } else {
+        syncTelegramProfile();
       }
     };
     window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
+    return () => {
+      window.clearTimeout(retryShort);
+      window.clearTimeout(retryLate);
+      window.removeEventListener('hashchange', handleHashChange);
+    };
   }, []);
 
   useEffect(() => {
@@ -553,25 +562,36 @@ function GalleryApp() {
               profileStyle
             );
             return (
-              <button
-                type="button"
-                onClick={() => setView('loyalty')}
-                title={`Profil ${styledName} (${tgProfile.username}) — buka loyalty & mesin capit`}
-                className="inline-flex items-center gap-1.5 min-h-[42px] pl-1 pr-1.5 py-0.5 rounded-full bg-black/30 hover:bg-black/50 backdrop-blur-md border border-white/30 text-white text-xs font-semibold transition-colors cursor-pointer max-w-[215px]"
-              >
-                <EmbroideredAvatar
-                  photoUrl={tgProfile.photoUrl}
-                  label={styledName}
-                  frame={profileStyle.avatarFrame}
-                  size="xs"
-                />
-                <CustomNameFrame
-                  name={styledName}
-                  style={profileStyle}
-                  compact
-                  className="max-w-[140px]"
-                />
-              </button>
+              <div className="inline-flex items-center gap-1 rounded-full bg-black/30 backdrop-blur-md border border-white/30 pl-1 pr-1 py-0.5 max-w-[248px]">
+                <button
+                  type="button"
+                  onClick={() => setView('loyalty')}
+                  title={`Profil ${styledName} (${tgProfile.username}) — buka loyalty & mesin capit`}
+                  className="inline-flex items-center gap-1.5 min-h-[38px] pr-1 rounded-full hover:bg-white/10 text-white text-xs font-semibold transition-colors cursor-pointer min-w-0"
+                >
+                  <EmbroideredAvatar
+                    photoUrl={tgProfile.photoUrl}
+                    label={styledName}
+                    frame={profileStyle.avatarFrame}
+                    size="xs"
+                  />
+                  <CustomNameFrame
+                    name={styledName}
+                    style={profileStyle}
+                    compact
+                    className="max-w-[120px] sm:max-w-[140px]"
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditProfileOpen(true)}
+                  aria-label="Edit profil & bingkai"
+                  title="Edit profil & bingkai"
+                  className="w-8 h-8 rounded-full bg-[#7aa442] hover:bg-[#89b54e] text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              </div>
             );
           })()}
           <div ref={soundMenuRef}>
@@ -1278,7 +1298,7 @@ function GalleryApp() {
           <LoyaltyCardView
             tgProfile={tgProfile}
             profileStyle={profileStyle}
-            onUpdateProfileStyle={handleUpdateProfileStyle}
+            onOpenEditProfile={() => setEditProfileOpen(true)}
             onUpdateManualProfile={setTgProfile}
             ownerTelegramUrl={storeConfig.telegramAccountUrl}
           />
@@ -1404,6 +1424,22 @@ function GalleryApp() {
         item={selectedUsername}
         storeConfig={storeConfig}
         onClose={() => setSelectedUsername(null)}
+      />
+
+      {/* Buyer Edit Profile & Embroidered Frame Modal (rendered in portal above header) */}
+      <EditBuyerProfileModal
+        open={editProfileOpen}
+        tgProfile={
+          tgProfile || {
+            displayName: 'Pembeli Kerocoo',
+            username: '@pembeli',
+            handleKey: 'guest',
+            isTelegram: false,
+          }
+        }
+        currentStyle={profileStyle}
+        onSave={handleUpdateProfileStyle}
+        onClose={() => setEditProfileOpen(false)}
       />
     </div>
   );

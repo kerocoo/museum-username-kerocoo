@@ -40,12 +40,11 @@ import {
 import { ClawMachineGame } from './ClawMachineGame';
 import { PlushieToySvg } from './PlushieToySvg';
 import { CustomNameFrame, EmbroideredAvatar } from './FramedBuyerIdentity';
-import { EditBuyerProfileModal } from './EditBuyerProfileModal';
 
 interface LoyaltyCardViewProps {
   tgProfile: BuyerTelegramProfile | null;
   profileStyle: BuyerProfileStyle;
-  onUpdateProfileStyle: (style: BuyerProfileStyle) => void;
+  onOpenEditProfile: () => void;
   onUpdateManualProfile: (profile: BuyerTelegramProfile | null) => void;
   ownerTelegramUrl: string;
 }
@@ -82,7 +81,7 @@ function formatWinDate(val: unknown): string {
 export function LoyaltyCardView({
   tgProfile,
   profileStyle,
-  onUpdateProfileStyle,
+  onOpenEditProfile,
   onUpdateManualProfile,
   ownerTelegramUrl,
 }: LoyaltyCardViewProps) {
@@ -90,7 +89,6 @@ export function LoyaltyCardView({
     tgProfile && !tgProfile.isTelegram ? tgProfile.username : ''
   );
   const [manualError, setManualError] = useState<string | null>(null);
-  const [editModalOpen, setEditModalOpen] = useState(false);
   const [card, setCard] = useState<LoyaltyCard | null>(null);
   const [loadingCard, setLoadingCard] = useState(false);
   const [wins, setWins] = useState<ClawWin[]>([]);
@@ -248,12 +246,23 @@ export function LoyaltyCardView({
         {tgProfile ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3.5 min-w-0">
-              <EmbroideredAvatar
-                photoUrl={tgProfile.photoUrl}
-                label={styledDisplayName}
-                frame={profileStyle.avatarFrame}
-                size="md"
-              />
+              <button
+                type="button"
+                onClick={onOpenEditProfile}
+                aria-label="Ubah bingkai foto profil"
+                title="Klik untuk edit profil & bingkai"
+                className="relative shrink-0 cursor-pointer transition-transform active:scale-95"
+              >
+                <EmbroideredAvatar
+                  photoUrl={tgProfile.photoUrl}
+                  label={styledDisplayName}
+                  frame={profileStyle.avatarFrame}
+                  size="md"
+                />
+                <span className="absolute -bottom-0.5 -right-0.5 z-20 w-6 h-6 rounded-full bg-[#7aa442] border-2 border-white flex items-center justify-center text-white shadow-md">
+                  <Pencil className="w-3 h-3" />
+                </span>
+              </button>
 
               <div className="min-w-0 space-y-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -274,7 +283,7 @@ export function LoyaltyCardView({
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setEditModalOpen(true)}
+                onClick={onOpenEditProfile}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#7aa442] hover:bg-[#89b54e] border border-white/35 text-xs font-bold text-white shadow-sm cursor-pointer transition-colors"
               >
                 <Pencil className="w-3.5 h-3.5" />
@@ -316,6 +325,19 @@ export function LoyaltyCardView({
                 className="min-h-[42px] px-5 rounded-full bg-[#7aa442] hover:bg-[#89b54e] text-white font-bold text-sm cursor-pointer shrink-0"
               >
                 Buka Kartu
+              </button>
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-white/85">
+                Mau atur bingkai foto &amp; nama duluan?
+              </span>
+              <button
+                type="button"
+                onClick={onOpenEditProfile}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-[11px] font-bold text-white cursor-pointer shrink-0 transition-colors"
+              >
+                <Pencil className="w-3 h-3" />
+                <span>Edit Profil</span>
               </button>
             </div>
             {manualError && (
@@ -498,15 +520,6 @@ export function LoyaltyCardView({
         </div>
       )}
 
-      {tgProfile && (
-        <EditBuyerProfileModal
-          open={editModalOpen}
-          tgProfile={tgProfile}
-          currentStyle={profileStyle}
-          onSave={onUpdateProfileStyle}
-          onClose={() => setEditModalOpen(false)}
-        />
-      )}
     </section>
   );
 }

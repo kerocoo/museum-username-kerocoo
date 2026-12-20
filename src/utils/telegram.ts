@@ -80,6 +80,75 @@ export function saveManualBuyerHandle(handle: string): void {
   }
 }
 
+function buildProfileFromTelegramUser(user: TelegramUser): BuyerTelegramProfile | null {
+  const fullName = [user.first_name, user.last_name]
+    .filter((part): part is string => Boolean(part && part.trim()))
+    .join(' ')
+    .trim();
+
+  const rawUsername = (user.username || '').trim();
+  const parsed = rawUsername ? normalizeBuyerHandle(rawUsername) : null;
+  const safePhoto =
+    typeof user.photo_url === 'string' && user.photo_url.startsWith('https://')
+      ? user.photo_url
+      : undefined;
+
+  if (parsed) {
+    return {
+      telegramId: typeof user.id === 'number' ? user.id : undefined,
+      displayName: fullName || parsed.username,
+      username: parsed.username,
+      handleKey: parsed.handleKey,
+      photoUrl: safePhoto,
+      isTelegram: true,
+    };
+  }
+
+  // Telegram user without public @username
+  if (typeof user.id === 'number') {
+    return {
+      telegramId: user.id,
+      displayName: fullName || `User ${user.id}`,
+      username: `@id_${user.id}`,
+      handleKey: `id_${user.id}`,
+      photoUrl: safePhoto,
+      isTelegram: true,
+    };
+  }
+
+  return null;
+}
+
+function parseUserFromInitDataString(rawInitData: string): TelegramUser | null {
+  if (!rawInitData) return null;
+  try {
+    const params = new URLSearchParams(rawInitData);
+    const userJson = params.get('user');
+    if (!userJson) return null;
+    const parsed = JSON.parse(userJson) as TelegramUser;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function extractTgWebAppDataFromUrl(): string {
+  try {
+    const hash = window.location.hash.replace(/^#/, '');
+    if (hash) {
+      const hashParams = new URLSearchParams(hash);
+      const fromHash = hashParams.get('tgWebAppData');
+      if (fromHash) return fromHash;
+    }
+    const searchParams = new URLSearchParams(window.location.search);
+    const fromSearch = searchParams.get('tgWebAppData');
+    if (fromSearch) return fromSearch;
+  } catch {
+    // Ignore malformed URL params
+  }
+  return '';
+}
+
 export function initTelegramWebApp(): BuyerTelegramProfile | null {
   if (typeof window === 'undefined') return null;
 
@@ -92,46 +161,27 @@ export function initTelegramWebApp(): BuyerTelegramProfile | null {
       // Ignore if environment restricts Telegram WebApp API
     }
 
-    const user = wa.initDataUnsafe?.user;
-    if (user) {
-      const fullName = [user.first_name, user.last_name]
-        .filter((part): part is string => Boolean(part && part.trim()))
-        .join(' ')
-        .trim();
+    if (wa.initDataUnsafe?.user) {
+      const profile = buildProfileFromTelegramUser(wa.initDataUnsafe.user);
+      if (profile) return profile;
+    }
 
-      const rawUsername = (user.username || '').trim();
-      const parsed = rawUsername ? normalizeBuyerHandle(rawUsername) : null;
-
-      if (parsed) {
-        return {
-          telegramId: typeof user.id === 'number' ? user.id : undefined,
-          displayName: fullName || parsed.username,
-          username: parsed.username,
-          handleKey: parsed.handleKey,
-          photoUrl:
-            typeof user.photo_url === 'string' &&
-            user.photo_url.startsWith('https://')
-              ? user.photo_url
-              : undefined,
-          isTelegram: true,
-        };
+    if (typeof wa.initData === 'string' && wa.initData) {
+      const parsedUser = parseUserFromInitDataString(wa.initData);
+      if (parsedUser) {
+        const profile = buildProfileFromTelegramUser(parsedUser);
+        if (profile) return profile;
       }
+    }
+  }
 
-      // Telegram user without public @username
-      if (typeof user.id === 'number') {
-        return {
-          telegramId: user.id,
-          displayName: fullName || `User ${user.id}`,
-          username: `@id_${user.id}`,
-          handleKey: `id_${user.id}`,
-          photoUrl:
-            typeof user.photo_url === 'string' &&
-            user.photo_url.startsWith('https://')
-              ? user.photo_url
-              : undefined,
-          isTelegram: true,
-        };
-      }
+  // Fallback for Telegram WebViews that pass tgWebAppData in URL hash/search
+  const urlInitData = extractTgWebAppDataFromUrl();
+  if (urlInitData) {
+    const parsedUser = parseUserFromInitDataString(urlInitData);
+    if (parsedUser) {
+      const profile = buildProfileFromTelegramUser(parsedUser);
+      if (profile) return profile;
     }
   }
 
